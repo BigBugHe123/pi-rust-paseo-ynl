@@ -1,7 +1,7 @@
 // Extension commands through a fake pi, extension config files, and the rules of `deferred`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -25,7 +25,7 @@ import {
   writeExtensionConfig,
 } from "../server/extensions";
 
-const root = mkdtempSync(path.join(tmpdir(), "pi-rust-ext-"));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pi-rust-ext-")));
 const agentDir = path.join(root, "agent");
 const project = path.join(root, "project");
 const fakePi = path.join(root, "pi");

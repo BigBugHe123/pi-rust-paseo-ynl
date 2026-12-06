@@ -26,6 +26,11 @@ test("Pi takes steering at the turn boundary and follow-ups at settlement, with 
       sendUserMessage(text, { deliverAs }) {
         delivered.push([deliverAs, text]);
       },
+      sendMessage(message, { deliverAs }) {
+        assert.equal(message.customType, "paseo-pi-steering");
+        assert.equal(message.display, false);
+        delivered.push([deliverAs, message.content]);
+      },
     });
     const emit = (name, event) => hooks.get(name).forEach((handler) => handler(event));
 

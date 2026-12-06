@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { chatToolDefaultsRpc } from "../shared/chat-policy";
 import { AGENT_TOOL_MODES, defaultToolsReadRpc, defaultToolsWriteRpc, modelsRpc, PI_PERMISSION_MODES, pluginSettings, syncPiProviderRpc, type PiBasicTool, type PiPermissionMode, type PluginSettingsValues } from "../shared/contracts";
+import { THINKING_LEVELS } from "../shared/workflow";
 import { useRpcMutation, useRpcQuery } from "./queries";
 import { Button, ErrorBox, Field, Row, Spinner, Txt, UiModal, UiProvider, useUi } from "./ui";
 
@@ -166,7 +167,7 @@ function DefaultModelSetting({
   const { theme } = useUi();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
-  const models = useRpcQuery(modelsRpc, {}, { staleTime: 5 * 60_000, enabled: open });
+  const models = useRpcQuery(modelsRpc, { scope: "chat" }, { staleTime: 5 * 60_000, enabled: open });
   const title = t("defaultModel");
   const automatic = t("piChooseDefaultModelAutomatically");
   const choices = new Map<string, { label: string; model: DefaultModel }>([
@@ -250,6 +251,7 @@ function DefaultToolsFields({
   const [selected, setSelected] = useState<ReadonlySet<PiBasicTool>>(() => new Set(defaults.selected));
   const [permissionMode, setPermissionMode] = useState(defaults.permissionMode);
   const [model, setModel] = useState(defaults.model);
+  const [thinking, setThinking] = useState(defaults.thinking);
   const save = useRpcMutation(defaultToolsWriteRpc, {
     invalidates: [defaultToolsReadRpc.name, chatToolDefaultsRpc.name, "pi.settings.read", "pi.overview"],
     success: ({ refreshError }) => refreshError ? t("piDefaultsSavedWithRefreshError", { error: refreshError }) : t("piSessionDefaultsSaved"),
@@ -258,11 +260,21 @@ function DefaultToolsFields({
   const toolsChanged = selected.size !== defaults.selected.length || defaults.selected.some((tool) => !selected.has(tool));
   const modelChanged = model?.provider !== defaults.model?.provider || model?.id !== defaults.model?.id;
   const permissionChanged = permissionMode !== defaults.permissionMode;
-  const dirty = !defaults.configured || toolsChanged || modelChanged || permissionChanged;
+  const thinkingChanged = thinking !== defaults.thinking;
+  const preferencesChanged = modelChanged || thinkingChanged || permissionChanged;
+  const dirty = !defaults.configured || toolsChanged || preferencesChanged;
   return (
     <>
       <SettingsRow label={t("piDefaultToolsFile")} hint={t("piDefaultToolsHint", { path: defaults.path })} />
       <DefaultModelSetting value={model} onChange={setModel} disabled={save.isPending} />
+      <SettingsSelect<(typeof THINKING_LEVELS)[number] | "">
+        label={t("piDefaultThinking")}
+        value={thinking ?? ""}
+        options={[{ label: t("unset"), value: "" }, ...THINKING_LEVELS.map((value) => ({ label: value, value }))]}
+        onValueChange={(value) => setThinking(value || null)}
+        disabled={save.isPending}
+        testID="pi-session-default-thinking"
+      />
       <SettingsSelect<PiPermissionMode>
         label={t("piDefaultPermission")}
         hint={t("piDefaultPermissionHint")}
@@ -297,10 +309,11 @@ function DefaultToolsFields({
             disabled={!dirty || save.isPending || refreshing}
             onPress={() => save.mutate({
               path: defaults.path,
-              selected: toolsChanged || !defaults.configured && !modelChanged && !permissionChanged
+              selected: toolsChanged || (!defaults.configured && !preferencesChanged)
                 ? defaults.available.filter((tool) => selected.has(tool))
                 : undefined,
               model: modelChanged ? model : undefined,
+              thinking: thinkingChanged ? thinking : undefined,
               permissionMode: permissionChanged ? permissionMode : undefined,
             })}
           />

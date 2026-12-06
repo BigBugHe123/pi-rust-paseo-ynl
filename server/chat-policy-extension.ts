@@ -50,7 +50,7 @@ export default function paseoChatPolicy(pi) {
     configuredMode = permissionModes.has(setting) ? setting : "auto";
     const defaults = basicTools.filter((name) => availableNames.has(name));
     const selected = defaults.filter((name) => baseline.has(name));
-    const snapshot = JSON.stringify({ available: defaults, selected, permissionMode: configuredMode, followUps: true, queuedSteering: true });
+    const snapshot = JSON.stringify({ available: defaults, selected, permissionMode: configuredMode });
     if (snapshot !== lastSnapshot) {
       try {
         writeFileSync(defaultsFile + ".tmp", snapshot, { mode: 0o600 });
@@ -137,7 +137,13 @@ export default function paseoChatPolicy(pi) {
         if (error.code === "ENOENT") continue;
         throw error;
       }
-      pi.sendUserMessage(text, { deliverAs: delivery });
+      if (delivery === "steer") {
+        // Pi forwards custom messages to the model as user input. The custom type lets
+        // Paseo display this one as part of the current reply, including on replay.
+        pi.sendMessage({ customType: "paseo-pi-steering", content: text, display: false }, { deliverAs: "steer" });
+      } else {
+        pi.sendUserMessage(text, { deliverAs: "followUp" });
+      }
       return true;
     }
     return false;

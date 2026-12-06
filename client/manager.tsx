@@ -12,6 +12,7 @@ import { ExtensionsTab } from "./extensions";
 import { lastCwd, rememberCwd, type ManagerTab } from "./host";
 import { McpTab } from "./mcp";
 import { OverviewTab } from "./overview";
+import { ModelSettings } from "./models";
 import { PluginsTab } from "./plugins";
 import { useRpcQuery } from "./queries";
 import { RunView } from "./run-view";
@@ -26,6 +27,7 @@ import { kindIcon, useWorkspaceIndex, WorkspaceChip, WorkspacePickerModal } from
 
 const TABS: readonly { id: ManagerTab; labelKey: PiMessageKey; icon: string }[] = [
   { id: "overview", labelKey: "overview", icon: "LayoutDashboard" },
+  { id: "models", labelKey: "modelSettings", icon: "Sparkles" },
   { id: "defaults", labelKey: "piSessionDefaults", icon: "SlidersHorizontal" },
   { id: "extensions", labelKey: "extensions", icon: "Puzzle" },
   { id: "mcp", labelKey: "mcp", icon: "Plug" },
@@ -178,6 +180,7 @@ function Manager({ params }: { params: Record<string, string> }) {
         />
         <Stack gap={16}>
           {tab === "overview" ? <OverviewTab cwd={cwd} onNavigate={setTab} /> : null}
+          {tab === "models" ? <ModelSettings /> : null}
           {tab === "defaults" ? <SessionDefaultsSettings /> : null}
           {tab === "extensions" ? <ExtensionsTab cwd={cwd} onNavigate={setTab} /> : null}
           {tab === "mcp" ? <McpTab cwd={cwd} /> : null}

@@ -1,11 +1,10 @@
-import { homedir } from "node:os";
 import path from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { z } from "zod";
-import { PI_BASIC_TOOL_NAMES, PI_PERMISSION_MODES, type defaultToolsReadRpc, type defaultToolsWriteRpc } from "../shared/contracts";
-import { readSettingsFile, writeSettingsFile } from "./manage";
+import { PI_BASIC_TOOL_NAMES, PI_PERMISSION_MODES, PiThinkingLevelSchema, type defaultToolsReadRpc, type defaultToolsWriteRpc } from "../shared/contracts";
+import { invalidateModelCache, readSettingsFile, writeSettingsFile } from "./manage";
 import type { PaseoApi } from "./paseo";
-import { expandHome } from "./pi";
+import { providerAgentDir } from "./pi";
 
 const DefaultToolsSchema = z.array(z.string());
 const PI_DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
@@ -13,11 +12,7 @@ const available = PI_BASIC_TOOL_NAMES.filter((tool) => tool !== "powershell" || 
 const editable = new Set<string>(available);
 
 export async function providerSettingsFile(paseo: PaseoApi): Promise<string> {
-  const { config } = await paseo.config.get();
-  const override = config.providers?.pi?.env;
-  const parsed = z.object({ PI_CODING_AGENT_DIR: z.string().optional() }).safeParse(override);
-  const directory = (parsed.success && parsed.data.PI_CODING_AGENT_DIR) || process.env.PI_CODING_AGENT_DIR;
-  return path.join(directory ? path.resolve(expandHome(directory)) : path.join(homedir(), ".pi", "agent"), "settings.json");
+  return path.join(await providerAgentDir(paseo), "settings.json");
 }
 
 const PaseoSettingsSchema = z.object({ permissionMode: z.enum(PI_PERMISSION_MODES).optional() }).passthrough();
@@ -53,6 +48,7 @@ export async function readDefaultTools(
     model: typeof settings.defaultModel === "string" && settings.defaultModel
       ? { provider: typeof settings.defaultProvider === "string" ? settings.defaultProvider : "", id: settings.defaultModel }
       : null,
+    thinking: PiThinkingLevelSchema.safeParse(settings.defaultThinkingLevel).data ?? null,
     permissionMode: paseoSettings.success ? (paseoSettings.data.permissionMode ?? "auto") : "auto",
   };
 }
@@ -81,13 +77,18 @@ export async function writeDefaultTools(
       if (input.model) settings.defaultModel = input.model.id;
       else delete settings.defaultModel;
     }
+    if (input.thinking !== undefined) {
+      if (input.thinking === null) delete settings.defaultThinkingLevel;
+      else settings.defaultThinkingLevel = input.thinking;
+    }
     return settings;
   });
-  if (input.model === undefined) return { path: file };
+  if (input.model === undefined && input.thinking === undefined) return { path: file };
   return { path: file, refreshError: await refreshPiModels(paseo) };
 }
 
 export async function refreshPiModels(paseo: PaseoApi): Promise<string | undefined> {
+  invalidateModelCache();
   try {
     const result = await paseo.providers.refresh({ providers: ["pi"] });
     return result.acknowledged ? undefined : "Paseo did not acknowledge the model catalog refresh";

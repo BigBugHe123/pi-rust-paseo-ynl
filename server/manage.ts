@@ -26,9 +26,10 @@ import type {
   updateRpc,
   usageRpc,
 } from "../shared/contracts";
+import type { PaseoApi } from "./paseo";
 import { prettyJson, readText, writeAtomic } from "./fsutil";
 import { parseExtensionList, parseInfo, parseModels, parsePackageList, parseSearch } from "./parse";
-import { agentDir, forgetVersion, piCommand, piJson, projectDir, runPi } from "./pi";
+import { agentDir, forgetVersion, piCommand, piJson, projectDir, providerAgentDir, runPi } from "./pi";
 
 function requireCwd(scope: ScopeName, cwd: string | undefined): string | undefined {
   if (scope === "project" && !cwd) throw new Error("Project scope needs a working directory.");
@@ -54,18 +55,27 @@ export async function readSettingsFile(file: string): Promise<Record<string, unk
   const text = await readText(file);
   if (!text?.trim()) return {};
   const value = JSON.parse(text) as unknown;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("settings.json is not a JSON object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path.basename(file)} is not a JSON object`);
   return value as Record<string, unknown>;
 }
 
-const settingsWrites = new Map<string, Promise<void>>();
+const settingsWrites = new Map<string, Promise<boolean>>();
 
-export async function writeSettingsFile(file: string, nextValue: () => unknown | Promise<unknown>): Promise<void> {
+export async function writeSettingsFile(
+  file: string,
+  nextValue: () => unknown | Promise<unknown>,
+  mode?: number,
+): Promise<boolean> {
   const previous = settingsWrites.get(file) ?? Promise.resolve();
-  const pending = previous.catch(() => {}).then(async () => writeAtomic(file, prettyJson(await nextValue())));
+  const pending = previous.catch(() => {}).then(async () => {
+    const value = await nextValue();
+    if (value === undefined) return false;
+    await writeAtomic(file, prettyJson(value), mode);
+    return true;
+  });
   settingsWrites.set(file, pending);
   try {
-    await pending;
+    return await pending;
   } finally {
     if (settingsWrites.get(file) === pending) settingsWrites.delete(file);
   }
@@ -118,25 +128,38 @@ export async function update({ target, force }: RpcInput<typeof updateRpc>): Pro
   if (force && (target === "self" || target === "all")) args.push("--force");
   const result = await piCommand(args, { timeoutMs: 600_000 });
   if (target === "self" || target === "all") forgetVersion();
-  if (target === "models" || target === "all") modelCache = undefined;
+  if (target === "models" || target === "all") invalidateModelCache();
   return result;
 }
 
-let modelCache: { at: number; models: ModelInfo[] } | undefined;
+let modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
 const MODEL_TTL_MS = 5 * 60_000;
 
-export async function listModels(refresh = false): Promise<ModelInfo[]> {
-  if (!refresh && modelCache && Date.now() - modelCache.at < MODEL_TTL_MS) return modelCache.models;
-  const result = await runPi(["--list-models"], { timeoutMs: 60_000, env: { PI_OFFLINE: "1" } });
+export async function listModels({ refresh = false, directory = agentDir() } = {}): Promise<ModelInfo[]> {
+  const cache = modelCache;
+  const cached = cache.get(directory);
+  if (!refresh && cached && Date.now() - cached.at < MODEL_TTL_MS) return cached.models;
+  const result = await runPi(["--list-models"], {
+    timeoutMs: 60_000,
+    env: { PI_OFFLINE: "1", PI_CODING_AGENT_DIR: directory },
+  });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `pi --list-models exited with ${result.code}`);
   const models = parseModels(result.stdout);
-  modelCache = { at: Date.now(), models };
+  cache.set(directory, { at: Date.now(), models });
   return models;
 }
 
-export async function models({ refresh }: RpcInput<typeof modelsRpc>): Promise<RpcOutput<typeof modelsRpc>> {
+export function invalidateModelCache(): void {
+  modelCache = new Map();
+}
+
+export async function models(
+  { refresh, scope }: RpcInput<typeof modelsRpc>,
+  paseo: PaseoApi,
+): Promise<RpcOutput<typeof modelsRpc>> {
   try {
-    return { models: await listModels(refresh), error: null };
+    const directory = scope === "chat" ? await providerAgentDir(paseo) : undefined;
+    return { models: await listModels({ refresh, directory }), error: null };
   } catch (error) {
     return { models: [], error: (error as Error).message };
   }
@@ -158,7 +181,7 @@ export async function writeSettings({ scope, cwd, text }: RpcInput<typeof settin
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("settings.json must be a JSON object");
   const file = settingsPath(scope, cwd);
   await writeSettingsFile(file, () => value);
-  modelCache = undefined;
+  invalidateModelCache();
   return { path: file };
 }
 

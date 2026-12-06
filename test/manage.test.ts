@@ -4,8 +4,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
-import { authCheckRpc, pluginSettings, statsRpc } from "../shared/contracts";
+import { addCustomModelRpc, importModelsRpc, authCheckRpc, pluginSettings, statsRpc } from "../shared/contracts";
 import { authCheck, authCheckArgs, stats, writeDefaults } from "../server/manage";
+import { addCustomModel, configuredModels, customModelDetails, importModels, manageCustomModel, setModelProviderKey } from "../server/custom-models";
 import { readDefaultTools, writeDefaultTools } from "../server/default-tools";
 import type { PaseoApi } from "../server/paseo";
 import { applySettings } from "../server/pi";
@@ -23,6 +24,11 @@ fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const answer = (code, value) => { process.stdout.write(JSON.stringify(value) + "\\n"); process.exit(code); };
 if (args[0] === "stats") answer(0, { argv: args });
+if (args[0] === "--list-models") {
+  const directory = require("node:path").basename(process.env.PI_CODING_AGENT_DIR);
+  if (directory === "batch-models") process.stdout.write("gateway builtin 100k 5k no no\\n");
+  process.exit(0);
+}
 const provider = flag("--provider");
 if (provider === "anthropic") answer(0, { status: "ready", provider, authType: "oauth" });
 if (provider === "groq") answer(1, { status: "not_ready", provider, reason: "credentials_not_configured" });
@@ -94,6 +100,7 @@ test("editing Pi defaults resolves modifiers and preserves other tools and setti
   writeFileSync(file, "{}");
   const builtIn = await readDefaultTools({}, paseo);
   assert.equal(builtIn.configured, false);
+  assert.equal(builtIn.thinking, null);
   assert.deepEqual(builtIn.selected, ["read", "bash", "edit", "write"]);
   writeFileSync(file, JSON.stringify({
     defaultModel: "existing-model",
@@ -117,12 +124,126 @@ test("editing Pi defaults resolves modifiers and preserves other tools and setti
   await writeDefaultTools({ path: file, permissionMode: "ask", model: { provider: "fixture", id: "chosen" } }, paseo);
   const preferences = await readDefaultTools({}, paseo);
   assert.equal(preferences.permissionMode, "ask");
+  assert.equal(preferences.thinking, "high");
   assert.deepEqual(preferences.model, { provider: "fixture", id: "chosen" });
   assert.deepEqual(preferences.selected, ["bash", "find"]);
   assert.deepEqual(refreshes, [{ providers: ["pi"] }]);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).paseo, { permissionMode: "ask" });
 
+  await writeDefaultTools({ path: file, thinking: "off" }, paseo);
+  assert.equal((await readDefaultTools({}, paseo)).thinking, "off");
+  await writeDefaultTools({ path: file, thinking: null }, paseo);
+  assert.equal((await readDefaultTools({}, paseo)).thinking, null);
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(file, "utf8")), "defaultThinkingLevel"), false);
+  assert.equal(refreshes.length, 3);
+
   await writeDefaultTools({ path: file, selected: [] }, paseo);
   assert.deepEqual((await readDefaultTools({}, paseo)).selected, []);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).defaultTools, ["custom_tool"]);
+});
+
+test("adding a custom model completes partial pricing, preserves provider settings, and rejects duplicates", async () => {
+  const dir = path.join(root, "custom-models");
+  mkdirSync(dir);
+  const file = path.join(dir, "models.json");
+  const provider = { baseUrl: "https://example.test/v1", api: "openai-completions", apiKey: "$TEST_KEY", headers: { "X-Test": "keep" } };
+  writeFileSync(file, JSON.stringify({ providers: { custom: provider, other: { baseUrl: "https://other.test" } } }));
+  let refreshed = 0;
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    providers: { refresh: async () => { refreshed++; return { acknowledged: true }; } },
+  } as unknown as PaseoApi;
+  const input = addCustomModelRpc.input.parse({
+    provider: "custom", baseUrl: provider.baseUrl, api: provider.api, id: "demo", name: "",
+    contextWindow: 32768, maxTokens: 4096, reasoning: false, imageInput: true, cost: { input: 1.25 },
+  });
+  const results = await Promise.allSettled([addCustomModel(input, paseo), addCustomModel(input, paseo)]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(refreshed, 1);
+  const { providers } = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(providers.other, { baseUrl: "https://other.test" });
+  const { models, ...connection } = providers.custom;
+  assert.deepEqual(connection, provider);
+  assert.equal(models.length, 1);
+  assert.equal(models[0].name, "demo");
+  assert.deepEqual(models[0].input, ["text", "image"]);
+  assert.deepEqual(models[0].cost, { input: 1.25, output: 0 });
+  await assert.rejects(addCustomModel({ ...input, id: "second", baseUrl: "https://different.test" }, paseo), /different connection settings/);
+});
+
+test("batch import preserves configured models and saves one key for the entire provider", async () => {
+  const dir = path.join(root, "batch-models");
+  mkdirSync(dir);
+  const file = path.join(dir, "models.json");
+  const configured = { id: "existing", name: "Keep this name" };
+  writeFileSync(file, JSON.stringify({ providers: { gateway: { models: [configured], headers: { "X-Keep": "existing" } } } }));
+  let refreshed = 0;
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    providers: { refresh: async () => { refreshed++; return { acknowledged: true }; } },
+  } as unknown as PaseoApi;
+  const input = importModelsRpc.input.parse({
+    provider: "gateway", baseUrl: "https://example.test/v1", api: "openai-completions", apiKey: "$GATEWAY_KEY",
+    providerHeaders: [{ name: "X-Gateway", value: "$GATEWAY_HEADER" }],
+    models: [{ id: "existing", name: "Remote name" }, { id: "builtin" }, { id: "new", contextWindow: 2048 }, { id: "new" }],
+  });
+  assert.equal((await importModels(input, paseo)).added, 1);
+  assert.equal((await importModels(input, paseo)).added, 0);
+  assert.equal(refreshed, 1);
+  const { providers } = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(providers.gateway.apiKey, "$GATEWAY_KEY");
+  assert.deepEqual(providers.gateway.headers, { "X-Keep": "existing", "X-Gateway": "$GATEWAY_HEADER" });
+  assert.deepEqual(providers.gateway.models, [configured, {
+    id: "new", name: "new", baseUrl: input.baseUrl, api: input.api, contextWindow: 2048, maxTokens: 2048,
+  }]);
+});
+
+test("configured models omit connection secrets and can be edited or removed without affecting siblings", async () => {
+  const dir = path.join(root, "manage-models");
+  mkdirSync(dir);
+  const file = path.join(dir, "models.json");
+  const connection = { baseUrl: "https://example.test/v1", api: "openai-completions", apiKey: "$TEST_KEY", headers: { Authorization: "$TEST_HEADER" } };
+  const models = [{ id: "first", contextWindow: 8192, headers: { "X-Secret": "$SECRET" }, compat: { supportsDeveloperRole: false } }, { id: "second", name: "Second" }];
+  writeFileSync(file, JSON.stringify({ providers: { gateway: { ...connection, models } } }));
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    providers: { refresh: async () => ({ acknowledged: true }) },
+  } as unknown as PaseoApi;
+  assert.deepEqual(await configuredModels({}, paseo), { models: [
+    { provider: "gateway", id: "first", name: "first" },
+    { provider: "gateway", id: "second", name: "Second" },
+  ] });
+  const details = await customModelDetails({ provider: "gateway", id: "first" }, paseo);
+  assert.equal(details.contextWindow, 8192);
+  assert.equal(details.inheritedBaseUrl, connection.baseUrl);
+  assert.equal(details.inheritedApi, connection.api);
+  assert.equal(details.baseUrl, undefined);
+  assert.equal(Object.hasOwn(details, "headers"), false);
+  assert.equal(Object.hasOwn(details, "apiKey"), false);
+  await assert.rejects(manageCustomModel({
+    provider: "gateway", id: "first", action: { type: "edit", changes: { maxTokens: 9000 } },
+  }, paseo), /cannot exceed/);
+  await manageCustomModel({ provider: "gateway", id: "first", action: { type: "edit", changes: { name: "First renamed", maxTokens: 4096, imageInput: true } } }, paseo);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers.gateway.models[0], { ...models[0], name: "First renamed", maxTokens: 4096, input: ["text", "image"] });
+  await manageCustomModel({ provider: "gateway", id: "first", action: { type: "remove" } }, paseo);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers.gateway, { ...connection, models: [models[1]] });
+});
+
+test("replacing an API key updates the Pi credential store and preserves other sign-ins", async () => {
+  const dir = path.join(root, "model-provider-key");
+  mkdirSync(dir);
+  const file = path.join(dir, "auth.json");
+  const oauth = { type: "oauth", access: "access", refresh: "refresh", expires: 123456 };
+  writeFileSync(path.join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "$CONFIG_KEY" }, other: { baseUrl: "https://example.test" } } }));
+  writeFileSync(file, JSON.stringify({ gateway: { type: "api_key", key: "old", env: { REGION: "test" } }, other: oauth }));
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    providers: { refresh: async () => ({ acknowledged: true }) },
+  } as unknown as PaseoApi;
+  await setModelProviderKey({ provider: "gateway", apiKey: "$NEW_KEY" }, paseo);
+  await assert.rejects(setModelProviderKey({ provider: "other", apiKey: "new" }, paseo), /saved sign-in/);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+    gateway: { type: "api_key", key: "$NEW_KEY", env: { REGION: "test" } },
+    other: oauth,
+  });
 });

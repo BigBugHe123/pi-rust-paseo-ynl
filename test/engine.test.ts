@@ -1,7 +1,7 @@
 // The workflow store and the run engine against a temporary agent directory, a fake pi that
 // answers the RPC catalog requests, and a fake runner that records how it was started.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -29,7 +29,7 @@ import {
 import { deleteWorkflow, listWorkflows, loadCatalog, saveWorkflow } from "../server/workflows";
 import { projectTrusted } from "../server/trust";
 
-const root = mkdtempSync(path.join(tmpdir(), "pi-rust-plugin-"));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pi-rust-plugin-")));
 const agentDir = path.join(root, "agent");
 const project = path.join(root, "project");
 const fakePi = path.join(root, "bin", "pi");

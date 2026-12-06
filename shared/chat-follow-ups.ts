@@ -13,27 +13,22 @@ export type PendingDelivery = z.infer<typeof Delivery>;
 export const FollowUpMessage = z.object({
   id: FollowUpId,
   text: z.string().min(1),
-  delivery: Delivery.optional(),
 });
 
 export const listFollowUpsRpc = defineRpc({
   name: "pi.chat.follow-ups.list",
   input: z.object({ agentId }),
-  output: z.array(FollowUpMessage),
+  output: z.array(FollowUpMessage.extend({ delivery: Delivery })),
 });
 
 export const addFollowUpRpc = defineRpc({
   name: "pi.chat.follow-ups.add",
-  input: z.object({ agentId, text: z.string().trim().min(1), delivery: Delivery.optional() }),
-  output: z.object({
-    added: z.boolean(),
-    id: FollowUpId.optional(),
-    reason: z.literal("runtime").optional(),
-  }),
+  input: z.object({ agentId, text: z.string().trim().min(1), delivery: Delivery }),
+  output: z.object({ added: z.boolean() }),
 });
 
 export const removeFollowUpRpc = defineRpc({
   name: "pi.chat.follow-ups.remove",
-  input: z.object({ agentId, id: FollowUpId, delivery: Delivery.optional() }),
+  input: z.object({ agentId, id: FollowUpId, delivery: Delivery }),
   output: z.object({ removed: z.boolean() }),
 });

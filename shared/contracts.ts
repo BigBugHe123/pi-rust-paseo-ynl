@@ -1,7 +1,7 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { DECISIONS, OutputEntrySchema, RunDetailSchema, RunSummarySchema } from "./runs";
-import { WorkflowJsonSchema } from "./workflow";
+import { THINKING_LEVELS, WorkflowJsonSchema } from "./workflow";
 
 // Matches the SDK's accepted wire type when the underlying schema is generic.
 export type PluginRpcWire<Value> = Value extends Uint8Array ? Uint8Array : Value;
@@ -131,8 +131,133 @@ export type ModelInfo = z.infer<typeof ModelSchema>;
 
 export const modelsRpc = defineRpc({
   name: "pi.models",
-  input: z.object({ refresh: z.boolean().optional() }),
+  input: z.object({ refresh: z.boolean().optional(), scope: z.literal("chat").optional() }),
   output: z.object({ models: z.array(ModelSchema), error: z.string().nullable() }),
+});
+
+export const CUSTOM_MODEL_APIS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const;
+
+const providerId = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/).refine((id) => id !== "constructor" && id !== "prototype");
+const modelBaseUrl = z.string().trim().url().refine((value) => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+});
+const modelApiKey = z.string().trim().refine((value) => !value.startsWith("!") && !/[\r\n]/.test(value));
+const modelHeaders = z.array(z.object({
+  name: z.string().trim().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/),
+  value: z.string().trim().min(1).refine((value) => !/^[!]|[\r\n]/.test(value)),
+})).max(32);
+
+export const MODEL_COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
+const tokenLimit = z.number().int().positive().max(2147483647);
+const modelId = z.string().trim().min(1).max(512);
+const modelCostSchema = z.partialRecord(z.enum(MODEL_COST_FIELDS), z.number().nonnegative());
+const modelThinkingSchema = z.partialRecord(z.enum(THINKING_LEVELS), z.string().trim().min(1).nullable());
+
+const providerConnection = z.object({
+  baseUrl: modelBaseUrl,
+  api: z.enum(CUSTOM_MODEL_APIS),
+  apiKey: modelApiKey.optional(),
+  providerHeaders: modelHeaders.optional(),
+});
+const discoveredModel = z.object({
+  id: modelId,
+  name: z.string().max(512).optional(),
+  contextWindow: tokenLimit.optional(),
+  maxTokens: tokenLimit.optional(),
+  reasoning: z.boolean().optional(),
+  imageInput: z.boolean().optional(),
+  thinkingLevelMap: modelThinkingSchema.optional(),
+});
+export type DiscoveredModel = z.infer<typeof discoveredModel>;
+
+export const discoverModelsRpc = defineRpc({
+  name: "pi.models.discover",
+  input: providerConnection,
+  output: z.object({ models: z.array(discoveredModel), baseUrl: modelBaseUrl }),
+});
+
+export const importModelsRpc = defineRpc({
+  name: "pi.models.import",
+  input: providerConnection.extend({
+    provider: providerId,
+    models: z.array(discoveredModel).min(1).max(20000),
+  }),
+  output: z.object({ path: z.string(), added: z.number().int(), refreshError: z.string().optional() }),
+});
+
+export const configuredModelsRpc = defineRpc({
+  name: "pi.models.configured",
+  input: z.object({}),
+  output: z.object({
+    models: z.array(z.object({ provider: z.string(), id: z.string(), name: z.string() })),
+  }),
+});
+
+// Pi Rust's models.json defaults for custom model definitions.
+export const CUSTOM_MODEL_DEFAULT_CONTEXT = 128000;
+export const CUSTOM_MODEL_DEFAULT_MAX_TOKENS = 16384;
+const modelTarget = z.object({ provider: providerId, id: modelId });
+const editableModel = z.object({
+  name: z.string().trim().max(512),
+  baseUrl: modelBaseUrl.nullable(),
+  api: z.string().trim().min(1).max(128).nullable(),
+  contextWindow: tokenLimit.nullable(),
+  maxTokens: tokenLimit.nullable(),
+  reasoning: z.boolean(),
+  imageInput: z.boolean(),
+  cost: modelCostSchema,
+  thinkingLevelMap: modelThinkingSchema,
+});
+
+export const customModelDetailsRpc = defineRpc({
+  name: "pi.models.details",
+  input: modelTarget,
+  output: editableModel.partial().extend({
+    inheritedBaseUrl: modelBaseUrl.optional(),
+    inheritedApi: z.string().optional(),
+  }),
+});
+
+export const setModelProviderKeyRpc = defineRpc({
+  name: "pi.models.provider.key",
+  input: z.object({ provider: providerId, apiKey: modelApiKey.refine((value) => value.length > 0 && value.length <= 65536) }),
+  output: z.object({ refreshError: z.string().optional() }),
+});
+
+export const manageCustomModelRpc = defineRpc({
+  name: "pi.models.manage",
+  input: modelTarget.extend({
+    action: z.discriminatedUnion("type", [
+      z.object({ type: z.literal("edit"), changes: editableModel.partial().extend({ headers: modelHeaders.optional() }) }),
+      z.object({ type: z.literal("remove") }),
+    ]),
+  }),
+  output: z.object({ refreshError: z.string().optional() }),
+});
+
+export const addCustomModelRpc = defineRpc({
+  name: "pi.models.add",
+  input: z.object({
+    ...providerConnection.shape,
+    provider: providerId,
+    id: modelId,
+    name: editableModel.shape.name,
+    contextWindow: tokenLimit,
+    maxTokens: tokenLimit,
+    reasoning: z.boolean(),
+    imageInput: z.boolean(),
+    cost: modelCostSchema.optional(),
+    headers: modelHeaders.optional(),
+    thinkingLevelMap: modelThinkingSchema.optional(),
+    modelApi: z.enum(CUSTOM_MODEL_APIS).optional(),
+    modelBaseUrl: modelBaseUrl.optional(),
+  }).refine((value) => value.maxTokens <= value.contextWindow),
+  output: z.object({ path: z.string(), refreshError: z.string().optional() }),
 });
 
 export const settingsReadRpc = defineRpc({
@@ -163,6 +288,7 @@ const PiBasicToolSchema = z.enum(PI_BASIC_TOOL_NAMES);
 export const PI_PERMISSION_MODES = ["auto", "ask", "bypass"] as const;
 export type PiPermissionMode = (typeof PI_PERMISSION_MODES)[number];
 const PiPermissionModeSchema = z.enum(PI_PERMISSION_MODES);
+export const PiThinkingLevelSchema = z.enum(THINKING_LEVELS);
 const PiDefaultModelSchema = z.object({ provider: z.string(), id: z.string().min(1) });
 
 export const defaultToolsReadRpc = defineRpc({
@@ -174,6 +300,7 @@ export const defaultToolsReadRpc = defineRpc({
     selected: z.array(PiBasicToolSchema),
     configured: z.boolean(),
     model: PiDefaultModelSchema.nullable(),
+    thinking: PiThinkingLevelSchema.nullable(),
     permissionMode: PiPermissionModeSchema,
   }),
 });
@@ -184,6 +311,7 @@ export const defaultToolsWriteRpc = defineRpc({
     path: z.string(),
     selected: z.array(PiBasicToolSchema).max(PI_BASIC_TOOL_NAMES.length).optional(),
     model: PiDefaultModelSchema.nullable().optional(),
+    thinking: PiThinkingLevelSchema.nullable().optional(),
     permissionMode: PiPermissionModeSchema.optional(),
   }),
   output: z.object({ path: z.string(), refreshError: z.string().optional() }),

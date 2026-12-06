@@ -5,7 +5,7 @@ import type { PluginClientContext, PluginScreenParams } from "@getpaseo/plugin/c
 export const SCREEN_ID = "manager";
 export const PANEL_ID = "workflows";
 
-export type ManagerTab = "overview" | "defaults" | "extensions" | "mcp" | "subscriptions" | "plugins" | "skills" | "context" | "workflows" | "runs" | "sessions";
+export type ManagerTab = "overview" | "models" | "defaults" | "extensions" | "mcp" | "subscriptions" | "plugins" | "skills" | "context" | "workflows" | "runs" | "sessions";
 
 /**
  * Params of the manager screen. `tab` picks the tab; `run` opens a run; `edit` (with `scope`)
@@ -35,6 +35,10 @@ export function rememberCwd(cwd: string): void {
 
 export function setClient(client: PluginClientContext | null): void {
   current = client;
+}
+
+export function getAgentComposer(agentId: string) {
+  return current?.composers({ agentId })[0];
 }
 
 export function openManager(params: ManagerParams = {}): void {

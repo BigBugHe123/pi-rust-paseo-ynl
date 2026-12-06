@@ -12,11 +12,7 @@ export const chatTranslations = {
     "piChatSteerText": "توجيه نصي",
     "piChatFollowUpText": "إلحاق نص",
     "piChatQueueText": "إضافة النص إلى قائمة الانتظار",
-    "piChatPendingFollowUps": "متابعات معلّقة · {{count}}",
-    "piChatNoFollowUps": "لا توجد متابعات معلّقة",
-    "piChatRemoveFollowUp": "حذف",
     "piChatFollowUpUnavailable": "لا يستقبل Pi رسائل متابعة لهذا الرد الآن.",
-    "piChatFollowUpNoLongerPending": "لم تعد هذه الرسالة معلّقة."
   },
   "es": {
     "piChatToolsTitle": "Herramientas",
@@ -31,11 +27,7 @@ export const chatTranslations = {
     "piChatSteerText": "Guiar con texto",
     "piChatFollowUpText": "Añadir texto",
     "piChatQueueText": "Encolar texto",
-    "piChatPendingFollowUps": "Mensajes de seguimiento pendientes · {{count}}",
-    "piChatNoFollowUps": "No hay mensajes de seguimiento pendientes",
-    "piChatRemoveFollowUp": "Eliminar",
     "piChatFollowUpUnavailable": "Pi ya no acepta mensajes de seguimiento para esta respuesta.",
-    "piChatFollowUpNoLongerPending": "Este mensaje ya no está pendiente."
   },
   "fr": {
     "piChatToolsTitle": "Outils",
@@ -50,11 +42,7 @@ export const chatTranslations = {
     "piChatSteerText": "Orienter avec du texte",
     "piChatFollowUpText": "Ajouter du texte",
     "piChatQueueText": "Mettre le texte en file",
-    "piChatPendingFollowUps": "Messages de suivi en attente · {{count}}",
-    "piChatNoFollowUps": "Aucun message de suivi en attente",
-    "piChatRemoveFollowUp": "Supprimer",
     "piChatFollowUpUnavailable": "Pi n’accepte plus de messages de suivi pour cette réponse.",
-    "piChatFollowUpNoLongerPending": "Ce message n’est plus en attente."
   },
   "ja": {
     "piChatToolsTitle": "ツール",
@@ -69,11 +57,7 @@ export const chatTranslations = {
     "piChatSteerText": "テキストで誘導",
     "piChatFollowUpText": "テキストを追記",
     "piChatQueueText": "テキストをキューに追加",
-    "piChatPendingFollowUps": "未送信の追記 · {{count}}",
-    "piChatNoFollowUps": "未送信の追記はありません",
-    "piChatRemoveFollowUp": "削除",
     "piChatFollowUpUnavailable": "Pi はこの応答への追記の受付を終了しました。",
-    "piChatFollowUpNoLongerPending": "このメッセージは保留中ではありません。"
   },
   "ko": {
     "piChatToolsTitle": "도구",
@@ -88,11 +72,7 @@ export const chatTranslations = {
     "piChatSteerText": "텍스트로 유도",
     "piChatFollowUpText": "텍스트 추가",
     "piChatQueueText": "텍스트를 대기열에 추가",
-    "piChatPendingFollowUps": "대기 중인 후속 메시지 · {{count}}",
-    "piChatNoFollowUps": "대기 중인 후속 메시지가 없습니다",
-    "piChatRemoveFollowUp": "삭제",
     "piChatFollowUpUnavailable": "Pi가 이 응답의 후속 메시지 접수를 종료했습니다.",
-    "piChatFollowUpNoLongerPending": "이 메시지는 더 이상 대기 중이 아닙니다."
   },
   "pt-BR": {
     "piChatToolsTitle": "Ferramentas",
@@ -107,11 +87,7 @@ export const chatTranslations = {
     "piChatSteerText": "Orientar com texto",
     "piChatFollowUpText": "Acrescentar texto",
     "piChatQueueText": "Enfileirar texto",
-    "piChatPendingFollowUps": "Mensagens de acompanhamento pendentes · {{count}}",
-    "piChatNoFollowUps": "Não há mensagens de acompanhamento pendentes",
-    "piChatRemoveFollowUp": "Excluir",
     "piChatFollowUpUnavailable": "O Pi deixou de aceitar mensagens de acompanhamento para esta resposta.",
-    "piChatFollowUpNoLongerPending": "Esta mensagem não está mais pendente."
   },
   "ru": {
     "piChatToolsTitle": "Инструменты",
@@ -126,10 +102,6 @@ export const chatTranslations = {
     "piChatSteerText": "Направить текстом",
     "piChatFollowUpText": "Добавить текст",
     "piChatQueueText": "Поставить текст в очередь",
-    "piChatPendingFollowUps": "Дополнительные сообщения в ожидании · {{count}}",
-    "piChatNoFollowUps": "Нет ожидающих дополнительных сообщений",
-    "piChatRemoveFollowUp": "Удалить",
     "piChatFollowUpUnavailable": "Pi больше не принимает дополнительные сообщения для этого ответа.",
-    "piChatFollowUpNoLongerPending": "Это сообщение больше не ожидает отправки."
   }
 };

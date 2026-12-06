@@ -28,6 +28,13 @@ import {
   extensionConfigWriteRpc,
   extensionsSearchRpc,
   modelsRpc,
+  addCustomModelRpc,
+  discoverModelsRpc,
+  importModelsRpc,
+  configuredModelsRpc,
+  customModelDetailsRpc,
+  setModelProviderKeyRpc,
+  manageCustomModelRpc,
   overviewRpc,
   runControlRpc,
   runFilesRpc,
@@ -70,6 +77,8 @@ import {
   writeDefaults,
   writeSettings,
 } from "./manage";
+import { addCustomModel, configuredModels, customModelDetails, importModels, manageCustomModel, setModelProviderKey } from "./custom-models";
+import { discoverModels } from "./model-discovery";
 import { providerSettingsFile, readDefaultTools, refreshPiModels, writeDefaultTools } from "./default-tools";
 import { agentDir, piBinary, piVersion, syncPiProvider } from "./pi";
 import { activeCounts, controlRun, getRun, listRuns, runFiles, runOutput, startRunRpc, steerRun, workflowsExtension } from "./runs";
@@ -166,6 +175,13 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(authCheckRpc, authCheck);
   handle(updateRpc, update);
   handle(modelsRpc, models);
+  handle(addCustomModelRpc, addCustomModel);
+  handle(discoverModelsRpc, discoverModels);
+  handle(importModelsRpc, importModels);
+  handle(configuredModelsRpc, configuredModels);
+  handle(customModelDetailsRpc, customModelDetails);
+  handle(setModelProviderKeyRpc, setModelProviderKey);
+  handle(manageCustomModelRpc, manageCustomModel);
   handle(settingsReadRpc, readSettings);
   handle(settingsWriteRpc, writeSettings);
   handle(defaultsWriteRpc, async (input, paseo) => {
@@ -180,8 +196,8 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(chatToolDefaultsRpc, ({ agentId }, paseo) => chatPolicy.defaults(agentId, paseo));
   handle(chatToolPolicyRpc, (input, paseo) => chatPolicy.update(input, paseo));
   handle(listFollowUpsRpc, ({ agentId }) => chatPolicy.followUps(agentId));
-  handle(addFollowUpRpc, ({ agentId, text, delivery = "followUp" }, paseo) => chatPolicy.addFollowUp(agentId, text, delivery, paseo));
-  handle(removeFollowUpRpc, ({ agentId, id, delivery = "followUp" }) => chatPolicy.removeFollowUp(agentId, id, delivery));
+  handle(addFollowUpRpc, ({ agentId, text, delivery }, paseo) => chatPolicy.addFollowUp(agentId, text, delivery, paseo));
+  handle(removeFollowUpRpc, ({ agentId, id, delivery }) => chatPolicy.removeFollowUp(agentId, id, delivery));
   handle(sessionsListRpc, listSessions);
   handle(sessionsRemoveRpc, removeSessions);
   handle(sessionsPruneRpc, pruneSessions);

@@ -94,10 +94,6 @@ export class ChatToolPolicyRuntime {
 
   async addFollowUp(agentId: string, text: string, delivery: PendingDelivery, paseo: PaseoApi) {
     const directory = this.directory(agentId);
-    if (delivery === "steer") {
-      const defaults = ChatToolDefaultsSchema.safeParse(await readJson(path.join(directory, "defaults.json")));
-      if (!defaults.success || !defaults.data.queuedSteering) return { added: false, reason: "runtime" as const };
-    }
     const ref = paseo.agents.ref(agentId);
     await ref.refresh();
     const agent = ref.current();

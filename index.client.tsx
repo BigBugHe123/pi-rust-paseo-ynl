@@ -1,7 +1,7 @@
 import { messages } from "./client/messages";
 import type { PluginClientContext, PluginCommandCapabilities } from "@getpaseo/plugin/client";
 import { piRustIcon } from "./client/brand";
-import { ChatPermissionControl, ChatSendControl, ChatToolsControl } from "./client/chat-policy";
+import { ChatPendingMessages, ChatPermissionControl, ChatSendControl, ChatToolsControl } from "./client/chat-policy";
 import { setClient, PANEL_ID, SCREEN_ID, type ManagerParams } from "./client/host";
 import { createWorktree } from "./client/workspaces";
 import { ManagerScreen, WorkflowsPanel } from "./client/manager";
@@ -56,9 +56,13 @@ export default function contribute(client: PluginClientContext) {
     Component: WorkflowsPanel,
   });
   client.addSettingsScreen({ id: "settings", title: "Pi Rust", icon: { svg: piRustIcon }, Component: SettingsScreen });
-  client.addComposerItem({ id: "pi-tools", Component: ChatToolsControl });
-  client.addComposerItem({ id: "pi-permission", Component: ChatPermissionControl });
-  client.addComposerItem({ id: "pi-send-options", Component: ChatSendControl });
+  const composerItems = [
+    { id: "pi-tools", Component: ChatToolsControl },
+    { id: "pi-permission", Component: ChatPermissionControl },
+    { id: "pi-send-options", placement: "send", Component: ChatSendControl },
+    { id: "pi-pending-messages", placement: "above", Component: ChatPendingMessages },
+  ] as const;
+  for (const item of composerItems) client.addComposerItem(item);
   client.addTimelineRenderer({
     kind: RUN_CARD_KIND,
     version: RUN_CARD_VERSION,

@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { z } from "zod";
 import { pluginSettings, type CommandResult, type PluginSettingsValues } from "../shared/contracts";
 import type { PaseoApi } from "./paseo";
 
@@ -30,6 +31,14 @@ export function agentDir(): string {
   const env = process.env.PI_CODING_AGENT_DIR;
   if (env) return path.resolve(expandHome(env));
   return path.join(homedir(), ".pi", "agent");
+}
+
+export async function providerAgentDir(paseo: PaseoApi): Promise<string> {
+  const { config } = await paseo.config.get();
+  const env = z.object({ PI_CODING_AGENT_DIR: z.string().optional() }).safeParse(config.providers?.pi?.env);
+  const directory = env.data?.PI_CODING_AGENT_DIR?.trim()
+    || process.env.PI_CODING_AGENT_DIR?.trim();
+  return directory ? path.resolve(expandHome(directory)) : path.join(homedir(), ".pi", "agent");
 }
 
 /** `<cwd>/.pi`, the directory of project settings and project workflows. */
@@ -117,8 +126,9 @@ export function stripAnsi(text: string): string {
 
 /** Environment for pi children: the daemon's, with the plugin's agent directory and no colors. */
 export function piEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", CLICOLOR: "0", ...extra };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", CLICOLOR: "0" };
   if (settings.agentDir.trim()) env.PI_CODING_AGENT_DIR = agentDir();
+  Object.assign(env, extra);
   delete env.FORCE_COLOR;
   return env;
 }
