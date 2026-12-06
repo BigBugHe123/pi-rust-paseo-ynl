@@ -1,3 +1,4 @@
 node_modules/
 .test-build/
 scripts/snapshots/.build/
+.DS_Store
