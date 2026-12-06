@@ -1,6 +1,7 @@
 // The Subscriptions tab: Claude and Codex subscription accounts of the subscription-router
 // extension. Accounts with their usage, adding and removing them, each provider's account policy
 // (how requests pick an account, fallbacks, Codex usage resets), and router profiles.
+import { usePiTranslation } from "./messages";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -91,32 +92,31 @@ function windowTone(used: number): Tone {
 }
 
 export function SubscriptionsTab() {
+  const { t } = usePiTranslation();
   const state = useRouterState();
   const refresh = useRpcMutation(routerRunRpc, { invalidates: INVALIDATES, success: (result) => (result.ok ? "Usage refreshed." : null) });
   const data = state.data;
   return (
     <Stack gap={24}>
-      <ExtensionGate name="subscription-router">The subscription router keeps several Claude and Codex accounts behind one provider and picks one for each request.</ExtensionGate>
+      <ExtensionGate name="subscription-router">{t("theSubscriptionRouterKeepsSeveralClaudeAnd")}</ExtensionGate>
       <Row gap={10} justify="space-between" wrap>
         <Txt size="sm" tone="muted" style={{ flex: 1, minWidth: 240 }}>
-          Several Claude and Codex subscriptions behind one provider: each model shows once, and a policy picks the account for each request, moves on when one is full, and falls back to another provider when all are.
-        </Txt>
+          {t("severalClaudeAndCodexSubscriptionsBehindOne")}</Txt>
         <Row gap={8}>
-          <IconButton icon="RefreshCw" label="Reload" onPress={() => void state.refetch()} />
-          <Button small variant="outline" icon="Gauge" label="Read usage now" busy={refresh.isPending} onPress={() => refresh.mutate({ action: "refresh" })} />
+          <IconButton icon="RefreshCw" label={t("reload")} onPress={() => void state.refetch()} />
+          <Button small variant="outline" icon="Gauge" label={t("readUsageNow")} busy={refresh.isPending} onPress={() => refresh.mutate({ action: "refresh" })} />
         </Row>
       </Row>
-      {refresh.data && !refresh.data.ok ? <ErrorBox title="Reading usage failed" error={refresh.data.output} /> : null}
+      {refresh.data && !refresh.data.ok ? <ErrorBox title={t("readingUsageFailed")} error={refresh.data.output} /> : null}
       {state.error ? <ErrorBox error={state.error} /> : null}
-      {state.isLoading ? <Spinner label="Reading the router" /> : null}
+      {state.isLoading ? <Spinner label={t("readingTheRouter")} /> : null}
       {data ? (
         <>
           {!data.accountsMode ? (
             <Notice title={`pi ${data.piVersion ?? ""} lists each account's models separately`}>
-              This pi has no before_provider_auth yet, so the router adds anthropic-2/… copies of the models and switches models to change accounts. Update pi to keep each model once; the policies below apply either way.
-            </Notice>
+              {t("thisPiHasNoBeforeProviderAuth")}</Notice>
           ) : null}
-          {data.configError ? <ErrorBox title="The router config cannot be read" error={data.configError} /> : null}
+          {data.configError ? <ErrorBox title={t("theRouterConfigCannotBeRead")} error={data.configError} /> : null}
           {data.providers.map((provider) => (
             <ProviderSection key={provider.base} provider={provider} providers={data.providers} />
           ))}
@@ -131,6 +131,7 @@ export function SubscriptionsTab() {
 }
 
 function ProviderSection({ provider, providers }: { provider: ProviderState; providers: ProviderState[] }) {
+  const { t } = usePiTranslation();
   const { compact } = useUi();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<SubscriptionAccount | null>(null);
@@ -143,7 +144,7 @@ function ProviderSection({ provider, providers }: { provider: ProviderState; pro
     <Section
       title={`${provider.label} · ${provider.accounts.length} account${provider.accounts.length === 1 ? "" : "s"}`}
       description={`Account 1 is pi's own ${provider.base} login; more accounts log in here or with /router add.`}
-      right={<Button small variant="primary" icon="UserPlus" label="Add account" onPress={() => setAdding(true)} />}
+      right={<Button small variant="primary" icon="UserPlus" label={t("addAccount")} onPress={() => setAdding(true)} />}
     >
       <View style={{ flexDirection: compact ? "column" : "row", gap: 12, flexWrap: "wrap" }}>
         {provider.accounts.map((account) => (
@@ -160,7 +161,7 @@ function ProviderSection({ provider, providers }: { provider: ProviderState; pro
         open={removing !== null}
         title={`Remove ${removing?.name ?? ""}?`}
         body={`The router stops using ${removing?.provider ?? ""} and forgets its token. A login pi stored stays until /logout ${removing?.provider ?? ""}.`}
-        confirmLabel="Remove"
+        confirmLabel={t("remove")}
         danger
         busy={remove.isPending}
         onConfirm={() => removing && remove.mutate({ action: "remove", provider: removing.provider })}
@@ -171,12 +172,13 @@ function ProviderSection({ provider, providers }: { provider: ProviderState; pro
 }
 
 function AccountCard({ account, base, onRemove }: { account: SubscriptionAccount; base: SubscriptionBase; onRemove: () => void }) {
+  const { t } = usePiTranslation();
   const usage = account.usage;
   const now = Date.now();
   const windows = (usage?.windows ?? []).filter((window) => window.resetAt === null || window.resetAt > now);
   const full = windows.find((window) => window.usedPercent >= 100);
   const login =
-    account.login === "missing" ? <Badge label="no login" tone="danger" icon="CircleAlert" /> : account.login === "router" ? <Badge label="router token" /> : <Badge label={account.slot === 1 ? "pi login" : "logged in"} tone="success" />;
+    account.login === "missing" ? <Badge label={t("noLogin")} tone="danger" icon="CircleAlert" /> : account.login === "router" ? <Badge label={t("routerToken")} /> : <Badge label={account.slot === 1 ? t("piLogin") : t("loggedIn")} tone="success" />;
   return (
     <Card style={{ gap: 10 }}>
       <Row gap={8} justify="space-between">
@@ -195,15 +197,13 @@ function AccountCard({ account, base, onRemove }: { account: SubscriptionAccount
       </Txt>
       {usage === null ? (
         <Txt size="xs" tone="muted">
-          No usage read yet.
-        </Txt>
+          {t("noUsageReadYet")}</Txt>
       ) : usage.unlimited ? (
         <Txt size="xs" tone="muted">
-          Unlimited.
-        </Txt>
+          {t("unlimited")}</Txt>
       ) : windows.length === 0 ? (
         <Txt size="xs" tone="muted">
-          {usage.message ?? "No usage windows."}
+          {usage.message ?? t("noUsageWindows")}
         </Txt>
       ) : (
         <Stack gap={8}>
@@ -224,7 +224,7 @@ function AccountCard({ account, base, onRemove }: { account: SubscriptionAccount
       )}
       {usage ? (
         <Txt size="xs" tone="muted">
-          {usage.status === "available" ? `Read ${relativeTime(usage.retrievedAt)}` : `${usage.status}${usage.message ? `: ${usage.message}` : ""}`}
+          {usage.status === "available" ? `Read ${relativeTime(usage.retrievedAt, t)}` : `${usage.status}${usage.message ? `: ${usage.message}` : ""}`}
         </Txt>
       ) : null}
     </Card>
@@ -232,6 +232,7 @@ function AccountCard({ account, base, onRemove }: { account: SubscriptionAccount
 }
 
 function PolicyEditor({ provider, providers }: { provider: ProviderState; providers: ProviderState[] }) {
+  const { t } = usePiTranslation();
   const [draft, setDraft] = useState<Policy>(provider.policy);
   const [picking, setPicking] = useState(false);
   useEffect(() => setDraft(provider.policy), [provider.policy]);
@@ -250,29 +251,28 @@ function PolicyEditor({ provider, providers }: { provider: ProviderState; provid
         <Txt size="sm" weight="600">
           {`How ${provider.short} requests pick an account`}
         </Txt>
-        {changed ? <Badge label="unsaved" tone="warning" /> : null}
+        {changed ? <Badge label={t("unsaved")} tone="warning" /> : null}
       </Row>
       <Chips options={ACCOUNT_STRATEGIES.map((value) => ({ label: value, value }))} value={draft.strategy} onChange={(strategy) => set({ strategy })} />
       <Txt size="xs" tone="muted">
         {STRATEGY_HELP[draft.strategy]}
       </Txt>
       {draft.strategy === "manual" ? (
-        <Chips label="Account" options={provider.accounts.map((a) => ({ label: a.name, value: String(a.slot) }))} value={String(draft.account)} onChange={(value) => set({ account: Number(value) })} />
+        <Chips label={t("account")} options={provider.accounts.map((a) => ({ label: a.name, value: String(a.slot) }))} value={String(draft.account)} onChange={(value) => set({ account: Number(value) })} />
       ) : null}
       {draft.strategy === "threshold" ? (
-        <Field label="Switch at (percent used)" value={String(draft.switchAt)} onChangeText={(value) => set({ switchAt: Math.min(100, Math.max(1, Number(value.replace(/[^0-9.]/g, "")) || 0)) })} hint="An account counts as full at this percent of its 5-hour or weekly window." />
+        <Field label={t("switchAtPercentUsed")} value={String(draft.switchAt)} onChangeText={(value) => set({ switchAt: Math.min(100, Math.max(1, Number(value.replace(/[^0-9.]/g, "")) || 0)) })} hint={t("anAccountCountsAsFullAtThis")} />
       ) : null}
       <Stack gap={8}>
         <Row justify="space-between" wrap gap={8}>
           <Stack gap={0} style={{ flex: 1, minWidth: 200 }}>
             <Txt size="sm" weight="500">
-              When every account is full
-            </Txt>
+              {t("whenEveryAccountIsFull")}</Txt>
             <Txt size="xs" tone="muted">
-              {draft.fallback.length ? "Use these models of other providers, in order." : "Stop with an error until an account frees up."}
+              {draft.fallback.length ? t("useTheseModelsOfOtherProvidersIn") : t("stopWithAnErrorUntilAnAccount")}
             </Txt>
           </Stack>
-          <Button small variant="outline" icon="Plus" label="Add fallback" onPress={() => setPicking(true)} />
+          <Button small variant="outline" icon="Plus" label={t("addFallback")} onPress={() => setPicking(true)} />
         </Row>
         {draft.fallback.map((entry, index) => (
           <EntryRow
@@ -285,17 +285,17 @@ function PolicyEditor({ provider, providers }: { provider: ProviderState; provid
             onDown={index < draft.fallback.length - 1 ? () => move(index, 1) : undefined}
           />
         ))}
-        {draft.fallback.length ? <Toggle label="Switch back when an account has room" value={draft.returnWhenAvailable} onChange={(returnWhenAvailable) => set({ returnWhenAvailable })} /> : null}
+        {draft.fallback.length ? <Toggle label={t("switchBackWhenAnAccountHasRoom")} value={draft.returnWhenAvailable} onChange={(returnWhenAvailable) => set({ returnWhenAvailable })} /> : null}
       </Stack>
       {provider.base === "openai-codex" ? (
         <Stack gap={8}>
-          <Chips label="Banked usage resets" options={RESET_USES.map((value) => ({ label: value, value }))} value={draft.useResets} onChange={(useResets) => set({ useResets })} />
+          <Chips label={t("bankedUsageResets")} options={RESET_USES.map((value) => ({ label: value, value }))} value={draft.useResets} onChange={(useResets) => set({ useResets })} />
           <Txt size="xs" tone="muted">
             {RESET_HELP[draft.useResets]}
           </Txt>
           {draft.useResets !== "off" ? (
             <Field
-              label="Skip a reset when the window frees up within (minutes)"
+              label={t("skipAResetWhenTheWindowFrees")}
               value={String(draft.resetMinWaitMinutes)}
               onChangeText={(value) => set({ resetMinWaitMinutes: Math.max(0, Number(value.replace(/[^0-9.]/g, "")) || 0) })}
             />
@@ -304,12 +304,12 @@ function PolicyEditor({ provider, providers }: { provider: ProviderState; provid
       ) : null}
       {save.error ? <ErrorBox error={save.error} /> : null}
       <Row justify="flex-end" gap={8}>
-        <Button label="Revert" variant="ghost" disabled={!changed} onPress={() => setDraft(provider.policy)} />
-        <Button label="Save policy" variant="primary" disabled={!changed} busy={save.isPending} onPress={() => save.mutate({ provider: provider.base, policy: draft })} />
+        <Button label={t("revert")} variant="ghost" disabled={!changed} onPress={() => setDraft(provider.policy)} />
+        <Button label={t("savePolicy")} variant="primary" disabled={!changed} busy={save.isPending} onPress={() => save.mutate({ provider: provider.base, policy: draft })} />
       </Row>
       <ModelPicker
         open={picking}
-        title="Fall back to"
+        title={t("fallBackTo")}
         exclude={provider.base}
         providers={providers}
         onPick={(entry) => {
@@ -338,6 +338,7 @@ function EntryRow({
   onUp?: () => void;
   onDown?: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const base = parseAccountProvider(entry.model.split("/")[0])?.base;
   const accounts = providers.find((p) => p.base === base)?.accounts ?? [];
@@ -348,20 +349,20 @@ function EntryRow({
           {entry.model}
         </Txt>
         <Row gap={2}>
-          {onUp ? <IconButton icon="ArrowUp" label="Move up" onPress={onUp} /> : null}
-          {onDown ? <IconButton icon="ArrowDown" label="Move down" onPress={onDown} /> : null}
+          {onUp ? <IconButton icon="ArrowUp" label={t("moveUp")} onPress={onUp} /> : null}
+          {onDown ? <IconButton icon="ArrowDown" label={t("moveDown")} onPress={onDown} /> : null}
           <IconButton icon="X" label={`Remove ${entry.model}`} onPress={onRemove} />
         </Row>
       </Row>
       {accounts.length > 1 ? (
         <Chips
-          options={[{ label: "policy", value: "0" }, ...accounts.map((a) => ({ label: a.name, value: String(a.slot) }))]}
+          options={[{ label: t("policy"), value: "0" }, ...accounts.map((a) => ({ label: a.name, value: String(a.slot) }))]}
           value={String(entry.account ?? 0)}
           onChange={(value) => onChange({ ...entry, account: Number(value) > 1 ? Number(value) : undefined })}
         />
       ) : null}
       <Chips
-        options={[{ label: "thinking: as is", value: "" }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level }))]}
+        options={[{ label: t("thinkingAsIs"), value: "" }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level }))]}
         value={entry.thinking ?? ""}
         onChange={(value) => onChange({ ...entry, thinking: value ? (value as Entry["thinking"]) : undefined })}
       />
@@ -383,6 +384,7 @@ function ModelPicker({
   onPick: (entry: Entry) => void;
   onClose: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const models = useRpcQuery(modelsRpc, {}, { staleTime: 300_000, enabled: open });
   const [query, setQuery] = useState("");
@@ -400,7 +402,7 @@ function ModelPicker({
   }, [models.data, query, exclude]);
   return (
     <UiModal title={title} open={open} onClose={onClose}>
-      <Field value={query} onChangeText={setQuery} placeholder="Search models" autoFocus />
+      <Field value={query} onChangeText={setQuery} placeholder={t("searchModels")} autoFocus />
       {models.isLoading ? <Spinner /> : null}
       {models.data?.error ? <ErrorBox error={models.data.error} /> : null}
       <Stack gap={0}>
@@ -423,12 +425,13 @@ function ModelPicker({
           </Pressable>
         ))}
       </Stack>
-      {models.data && shown.length === 0 ? <Empty icon="SearchX" title="No models match" /> : null}
+      {models.data && shown.length === 0 ? <Empty icon="SearchX" title={t("noModelsMatch")} /> : null}
     </UiModal>
   );
 }
 
 function AddAccount({ open, base, label, onClose }: { open: boolean; base: SubscriptionBase; label: string; onClose: () => void }) {
+  const { t } = usePiTranslation();
   const [started, setStarted] = useState<{ id: string; name: string; url: string; paste: string } | null>(null);
   const [pasted, setPasted] = useState("");
   const start = useRpcMutation(routerRunRpc, {
@@ -459,15 +462,15 @@ function AddAccount({ open, base, label, onClose }: { open: boolean; base: Subsc
           {start.data && !start.data.ok ? <ErrorBox error={start.data.output} /> : null}
           {start.error ? <ErrorBox error={start.error} /> : null}
           <Row justify="flex-end">
-            <Button label="Cancel" variant="ghost" onPress={close} />
-            <Button label="Start sign-in" variant="primary" icon="LogIn" busy={start.isPending} onPress={() => start.mutate({ action: "login-start", provider: base })} />
+            <Button label={t("cancel")} variant="ghost" onPress={close} />
+            <Button label={t("startSignIn")} variant="primary" icon="LogIn" busy={start.isPending} onPress={() => start.mutate({ action: "login-start", provider: base })} />
           </Row>
         </>
       ) : (
         <>
           <Txt size="sm">{`1. Open the sign-in page and sign in to the account for ${started.name}.`}</Txt>
           <Row gap={8} wrap>
-            <Button small variant="primary" icon="ExternalLink" label="Open sign-in page" onPress={() => void openExternalUrl(started.url)} />
+            <Button small variant="primary" icon="ExternalLink" label={t("openSignInPage")} onPress={() => void openExternalUrl(started.url)} />
           </Row>
           <CodeBlock text={started.url} maxHeight={80} />
           <Txt size="sm">{`2. Paste ${started.paste}.`}</Txt>
@@ -475,8 +478,8 @@ function AddAccount({ open, base, label, onClose }: { open: boolean; base: Subsc
           {finish.data && !finish.data.ok ? <ErrorBox error={finish.data.output} /> : null}
           {finish.error ? <ErrorBox error={finish.error} /> : null}
           <Row justify="flex-end">
-            <Button label="Cancel" variant="ghost" onPress={close} />
-            <Button label="Add account" variant="primary" disabled={!pasted.trim()} busy={finish.isPending} onPress={() => finish.mutate({ action: "login-finish", id: started.id, pasted: pasted.trim() })} />
+            <Button label={t("cancel")} variant="ghost" onPress={close} />
+            <Button label={t("addAccount")} variant="primary" disabled={!pasted.trim()} busy={finish.isPending} onPress={() => finish.mutate({ action: "login-finish", id: started.id, pasted: pasted.trim() })} />
           </Row>
         </>
       )}
@@ -487,6 +490,7 @@ function AddAccount({ open, base, label, onClose }: { open: boolean; base: Subsc
 type ResetList = { accounts: { provider: string; available: number; error?: string; credits?: { title?: string | null; type?: string; status?: string; expiresAt?: string | null }[] }[] };
 
 function Resets({ accounts }: { accounts: SubscriptionAccount[] }) {
+  const { t } = usePiTranslation();
   const list = useRpcMutation(routerRunRpc, {});
   const [using, setUsing] = useState<number | null>(null);
   const use = useRpcMutation(routerRunRpc, {
@@ -507,16 +511,14 @@ function Resets({ accounts }: { accounts: SubscriptionAccount[] }) {
       <Row justify="space-between" gap={8} wrap>
         <Stack gap={0} style={{ flex: 1, minWidth: 200 }}>
           <Txt size="sm" weight="600">
-            Banked usage resets
-          </Txt>
+            {t("bankedUsageResets")}</Txt>
           <Txt size="xs" tone="muted">
-            Some Codex plans bank resets that refresh the 5-hour and weekly windows. The policy above can spend them; you can also spend one here.
-          </Txt>
+            {t("someCodexPlansBankResetsThatRefresh")}</Txt>
         </Stack>
-        <Button small variant="outline" icon="RotateCcw" label="Check resets" busy={list.isPending} onPress={() => list.mutate({ action: "resets-list" })} />
+        <Button small variant="outline" icon="RotateCcw" label={t("checkResets")} busy={list.isPending} onPress={() => list.mutate({ action: "resets-list" })} />
       </Row>
       {list.data && !list.data.ok ? <ErrorBox error={list.data.output} /> : null}
-      {notApplied ? <Notice tone="muted">No reset was applied: none is banked, or there was nothing to reset.</Notice> : null}
+      {notApplied ? <Notice tone="muted">{t("noResetWasAppliedNoneIsBanked")}</Notice> : null}
       {data?.accounts.map((entry) => {
         const account = accounts.find((a) => a.provider === entry.provider);
         return (
@@ -538,15 +540,15 @@ function Resets({ accounts }: { accounts: SubscriptionAccount[] }) {
                   </Txt>
                 ))}
             </Stack>
-            {entry.available > 0 && account ? <Button small variant="outline" label="Use one" onPress={() => setUsing(account.slot)} /> : null}
+            {entry.available > 0 && account ? <Button small variant="outline" label={t("useOne")} onPress={() => setUsing(account.slot)} /> : null}
           </Row>
         );
       })}
       <ConfirmModal
         open={using !== null}
-        title="Use a usage reset?"
+        title={t("useAUsageReset")}
         body={`This spends one banked reset on Codex #${using ?? ""}: its 5-hour and weekly windows start over.`}
-        confirmLabel="Use reset"
+        confirmLabel={t("useReset")}
         busy={use.isPending}
         onConfirm={() => using && use.mutate({ action: "resets-use", account: using })}
         onClose={() => setUsing(null)}
@@ -556,6 +558,7 @@ function Resets({ accounts }: { accounts: SubscriptionAccount[] }) {
 }
 
 function Profiles({ state }: { state: State }) {
+  const { t } = usePiTranslation();
   const [editing, setEditing] = useState<{ profile: Profile; isNew: boolean } | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
   const save = useRpcMutation(routerProfilesSaveRpc, {
@@ -570,20 +573,20 @@ function Profiles({ state }: { state: State }) {
   return (
     <Section
       title={`Router models · ${state.profiles.length}`}
-      description="router/<name> models pick a model from a chain by quota, and move down the chain when one is exhausted."
+      description={t("routerNameModelsPickAModelFrom")}
       right={
         <Button
           small
           variant="outline"
           icon="Plus"
-          label="New router model"
+          label={t("newRouterModel")}
           onPress={() => setEditing({ profile: { id: "", name: "", strategy: "balanced", chain: [], exhaustionPolicy: null, maxWaitMinutes: null }, isNew: true })}
         />
       }
     >
       {state.profiles.length === 0 ? (
         <Card>
-          <Empty icon="Route" title="No router models" body="A router model such as router/main tries Claude Opus, then Codex, then Sonnet, by quota." />
+          <Empty icon="Route" title={t("noRouterModels")} body={t("aRouterModelSuchAsRouterMain")} />
         </Card>
       ) : null}
       {state.profiles.map((profile) => (
@@ -592,7 +595,7 @@ function Profiles({ state }: { state: State }) {
             <Row gap={6} wrap style={{ flex: 1 }}>
               <Txt size="sm" weight="600" mono>{`router/${profile.id}`}</Txt>
               <Badge label={profile.strategy} />
-              {profile.exhaustionPolicy ? <Badge label={profile.exhaustionPolicy === "wait" ? `waits${profile.maxWaitMinutes ? ` ${profile.maxWaitMinutes}m` : ""}` : "fails when exhausted"} /> : null}
+              {profile.exhaustionPolicy ? <Badge label={profile.exhaustionPolicy === "wait" ? `waits${profile.maxWaitMinutes ? ` ${profile.maxWaitMinutes}m` : ""}` : t("failsWhenExhausted")} /> : null}
             </Row>
             <IconButton icon="Trash2" label={`Delete router/${profile.id}`} onPress={() => setDeleting(profile)} />
           </Row>
@@ -601,7 +604,7 @@ function Profiles({ state }: { state: State }) {
           </Txt>
         </Card>
       ))}
-      <Toggle label="Switch accounts on rate limits (autoSwitchOn429)" value={state.autoSwitchOn429} onChange={(value) => saveAll(state.profiles, value)} />
+      <Toggle label={t("switchAccountsOnRateLimitsAutoswitchon429")} value={state.autoSwitchOn429} onChange={(value) => saveAll(state.profiles, value)} />
       {save.error ? <ErrorBox error={save.error} /> : null}
       {editing ? (
         <ProfileEditor
@@ -617,8 +620,8 @@ function Profiles({ state }: { state: State }) {
       <ConfirmModal
         open={deleting !== null}
         title={`Delete router/${deleting?.id ?? ""}?`}
-        body="Sessions on this router model need another model."
-        confirmLabel="Delete"
+        body={t("sessionsOnThisRouterModelNeedAnother")}
+        confirmLabel={t("delete")}
         danger
         busy={save.isPending}
         onConfirm={() => deleting && saveAll(state.profiles.filter((p) => p.id !== deleting.id))}
@@ -643,6 +646,7 @@ function ProfileEditor({
   onSave: (profile: Profile) => void;
   onClose: () => void;
 }) {
+  const { t } = usePiTranslation();
   const [draft, setDraft] = useState<Profile>(initial);
   const [picking, setPicking] = useState(false);
   const set = (patch: Partial<Profile>) => setDraft({ ...draft, ...patch });
@@ -654,23 +658,22 @@ function ProfileEditor({
     set({ chain: next });
   };
   return (
-    <UiModal title={isNew ? "New router model" : `router/${initial.id}`} open onClose={onClose}>
-      {isNew ? <Field label="Name" value={draft.id} onChangeText={(id) => set({ id: id.trim(), name: draft.name || `Router ${id.trim()}` })} placeholder="main" mono error={draft.id ? idError : null} hint={draft.id && !idError ? `Select it as router/${draft.id}` : undefined} /> : null}
-      <Field label="Display name" value={draft.name} onChangeText={(name) => set({ name })} placeholder="Router main" />
+    <UiModal title={isNew ? t("newRouterModel") : `router/${initial.id}`} open onClose={onClose}>
+      {isNew ? <Field label={t("name")} value={draft.id} onChangeText={(id) => set({ id: id.trim(), name: draft.name || `Router ${id.trim()}` })} placeholder="main" mono error={draft.id ? idError : null} hint={draft.id && !idError ? `Select it as router/${draft.id}` : undefined} /> : null}
+      <Field label={t("displayName")} value={draft.name} onChangeText={(name) => set({ name })} placeholder={t("routerMain")} />
       <Chips
-        label="Pick"
+        label={t("pick")}
         options={[
-          { label: "best quota (balanced)", value: "balanced" as const },
-          { label: "first with quota (ordered)", value: "ordered" as const },
+          { label: t("bestQuotaBalanced"), value: "balanced" as const },
+          { label: t("firstWithQuotaOrdered"), value: "ordered" as const },
         ]}
         value={draft.strategy}
         onChange={(strategy) => set({ strategy })}
       />
       <Row justify="space-between">
         <Txt size="sm" weight="500">
-          Models
-        </Txt>
-        <Button small variant="outline" icon="Plus" label="Add model" onPress={() => setPicking(true)} />
+          {t("models")}</Txt>
+        <Button small variant="outline" icon="Plus" label={t("addModel")} onPress={() => setPicking(true)} />
       </Row>
       {draft.chain.map((entry, index) => (
         <EntryRow
@@ -684,31 +687,31 @@ function ProfileEditor({
         />
       ))}
       <Chips
-        label="When every model is exhausted"
+        label={t("whenEveryModelIsExhausted")}
         options={[
-          { label: "default (wait)", value: "" },
-          { label: "wait for a reset", value: "wait" },
-          { label: "fail", value: "fail" },
+          { label: t("defaultWait"), value: "" },
+          { label: t("waitForAReset"), value: "wait" },
+          { label: t("fail"), value: "fail" },
         ]}
         value={draft.exhaustionPolicy ?? ""}
         onChange={(value) => set({ exhaustionPolicy: value ? (value as "wait" | "fail") : null })}
       />
       {draft.exhaustionPolicy !== "fail" ? (
         <Field
-          label="Longest wait (minutes)"
+          label={t("longestWaitMinutes")}
           value={draft.maxWaitMinutes ? String(draft.maxWaitMinutes) : ""}
           onChangeText={(value) => set({ maxWaitMinutes: Number(value.replace(/[^0-9.]/g, "")) || null })}
-          placeholder="No wait"
-          hint="Without a limit the route does not wait."
+          placeholder={t("noWait")}
+          hint={t("withoutALimitTheRouteDoesNot")}
         />
       ) : null}
       <Row justify="flex-end">
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label="Save" variant="primary" busy={busy} disabled={Boolean(idError) || draft.chain.length === 0} onPress={() => onSave({ ...draft, name: draft.name.trim() || `Router ${draft.id}` })} />
+        <Button label={t("cancel")} variant="ghost" onPress={onClose} />
+        <Button label={t("save")} variant="primary" busy={busy} disabled={Boolean(idError) || draft.chain.length === 0} onPress={() => onSave({ ...draft, name: draft.name.trim() || `Router ${draft.id}` })} />
       </Row>
       <ModelPicker
         open={picking}
-        title="Add a model"
+        title={t("addAModel")}
         providers={state.providers}
         onPick={(entry) => {
           set({ chain: [...draft.chain, entry] });

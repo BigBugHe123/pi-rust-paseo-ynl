@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { authCheckRpc, pluginSettings, statsRpc } from "../shared/contracts";
-import { authCheck, authCheckArgs, stats } from "../server/manage";
+import { authCheck, authCheckArgs, stats, writeDefaults } from "../server/manage";
+import { readDefaultTools, writeDefaultTools } from "../server/default-tools";
+import type { PaseoApi } from "../server/paseo";
 import { applySettings } from "../server/pi";
 
 const root = mkdtempSync(path.join(tmpdir(), "pi-rust-manage-"));
@@ -77,4 +79,50 @@ test("stats pass --all and --since, and the RPC rejects a malformed period", asy
   assert.deepEqual((await stats({ all: false })).report?.argv, ["stats", "--json"]);
   assert.equal(statsRpc.input.safeParse({ all: true, since: "7 days" }).success, false);
   assert.equal(statsRpc.input.safeParse({ all: true, since: "--all" }).success, false);
+});
+
+test("editing Pi defaults resolves modifiers and preserves other tools and settings", async () => {
+  const file = path.join(agentDir, "settings.json");
+  const refreshes: unknown[] = [];
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: agentDir } } } } }) },
+    providers: { refresh: async (options: unknown) => {
+      refreshes.push(options);
+      return { acknowledged: true };
+    } },
+  } as unknown as PaseoApi;
+  writeFileSync(file, "{}");
+  const builtIn = await readDefaultTools({}, paseo);
+  assert.equal(builtIn.configured, false);
+  assert.deepEqual(builtIn.selected, ["read", "bash", "edit", "write"]);
+  writeFileSync(file, JSON.stringify({
+    defaultModel: "existing-model",
+    defaultTools: ["-bash", "+grep", "+custom_tool"],
+  }));
+  const defaults = await readDefaultTools({}, paseo);
+  assert.equal(defaults.path, file);
+  assert.deepEqual(defaults.selected, ["read", "edit", "write", "grep"]);
+
+  await Promise.all([
+    writeDefaultTools({ path: file, selected: ["bash", "find"] }, paseo),
+    writeDefaults({ thinking: "high" }),
+  ]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+    defaultModel: "existing-model",
+    defaultThinkingLevel: "high",
+    defaultTools: ["bash", "find", "custom_tool"],
+  });
+  assert.deepEqual((await readDefaultTools({}, paseo)).selected, ["bash", "find"]);
+
+  await writeDefaultTools({ path: file, permissionMode: "ask", model: { provider: "fixture", id: "chosen" } }, paseo);
+  const preferences = await readDefaultTools({}, paseo);
+  assert.equal(preferences.permissionMode, "ask");
+  assert.deepEqual(preferences.model, { provider: "fixture", id: "chosen" });
+  assert.deepEqual(preferences.selected, ["bash", "find"]);
+  assert.deepEqual(refreshes, [{ providers: ["pi"] }]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).paseo, { permissionMode: "ask" });
+
+  await writeDefaultTools({ path: file, selected: [] }, paseo);
+  assert.deepEqual((await readDefaultTools({}, paseo)).selected, []);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).defaultTools, ["custom_tool"]);
 });

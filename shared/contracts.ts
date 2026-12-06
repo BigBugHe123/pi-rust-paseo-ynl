@@ -3,6 +3,9 @@ import { z } from "zod";
 import { DECISIONS, OutputEntrySchema, RunDetailSchema, RunSummarySchema } from "./runs";
 import { WorkflowJsonSchema } from "./workflow";
 
+// Matches the SDK's accepted wire type when the underlying schema is generic.
+export type PluginRpcWire<Value> = Value extends Uint8Array ? Uint8Array : Value;
+
 // Settings ------------------------------------------------------------------------------------
 
 export const AGENT_TOOL_MODES = ["all", "non-pi", "off"] as const;
@@ -40,6 +43,12 @@ export const CommandResultSchema = z.object({
   output: z.string(),
 });
 export type CommandResult = z.infer<typeof CommandResultSchema>;
+
+export const syncPiProviderRpc = defineRpc({
+  name: "pi.provider.sync",
+  input: z.object({ piPath: z.string(), previousPiPath: z.string() }),
+  output: z.object({}),
+});
 
 const JsonRecord = z.record(z.string(), z.unknown());
 
@@ -145,7 +154,39 @@ export const defaultsWriteRpc = defineRpc({
     model: z.string().nullable().optional(),
     thinking: z.string().nullable().optional(),
   }),
-  output: z.object({ path: z.string() }),
+  output: z.object({ path: z.string(), refreshError: z.string().optional() }),
+});
+
+export const PI_BASIC_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"] as const;
+export type PiBasicTool = (typeof PI_BASIC_TOOL_NAMES)[number];
+const PiBasicToolSchema = z.enum(PI_BASIC_TOOL_NAMES);
+export const PI_PERMISSION_MODES = ["auto", "ask", "bypass"] as const;
+export type PiPermissionMode = (typeof PI_PERMISSION_MODES)[number];
+const PiPermissionModeSchema = z.enum(PI_PERMISSION_MODES);
+const PiDefaultModelSchema = z.object({ provider: z.string(), id: z.string().min(1) });
+
+export const defaultToolsReadRpc = defineRpc({
+  name: "pi.settings.tools.read",
+  input: z.object({}),
+  output: z.object({
+    path: z.string(),
+    available: z.array(PiBasicToolSchema),
+    selected: z.array(PiBasicToolSchema),
+    configured: z.boolean(),
+    model: PiDefaultModelSchema.nullable(),
+    permissionMode: PiPermissionModeSchema,
+  }),
+});
+
+export const defaultToolsWriteRpc = defineRpc({
+  name: "pi.settings.tools.write",
+  input: z.object({
+    path: z.string(),
+    selected: z.array(PiBasicToolSchema).max(PI_BASIC_TOOL_NAMES.length).optional(),
+    model: PiDefaultModelSchema.nullable().optional(),
+    permissionMode: PiPermissionModeSchema.optional(),
+  }),
+  output: z.object({ path: z.string(), refreshError: z.string().optional() }),
 });
 
 const PiDuration = z.string().regex(/^\d+[smhdw]$/, "a number and a unit (s, m, h, d, w), such as 30d");

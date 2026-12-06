@@ -1,5 +1,6 @@
 // Paseo workspaces as pi sees them: projects with their main checkout and worktrees, the
 // workspace a directory belongs to, and pickers and chips that name it by project and branch.
+import { usePiTranslation } from "./messages";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -134,6 +135,7 @@ export function useDirInfo(cwd: string | null | undefined) {
 
 /** `Project · branch` for a directory, with its kind, and an Open action when it is a Paseo workspace. */
 export function WorkspaceChip({ dir, open = true, size = "sm" }: { dir: string; open?: boolean; size?: "sm" | "md" }) {
+  const { t } = usePiTranslation();
   const { theme, navigation } = useUi();
   const index = useWorkspaceIndex();
   const { workspace, project } = index.find(dir);
@@ -146,8 +148,8 @@ export function WorkspaceChip({ dir, open = true, size = "sm" }: { dir: string; 
       <Txt size={size === "md" ? "md" : "sm"} tone={workspace ? "default" : "muted"} numberOfLines={1} style={{ flexShrink: 1 }}>
         {label}
       </Txt>
-      {workspace?.kind === "worktree" ? <Badge label="worktree" /> : null}
-      {workspace?.dirty ? <View accessibilityLabel="uncommitted changes" style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.statusWarning }} /> : null}
+      {workspace?.kind === "worktree" ? <Badge label={t("worktree")} /> : null}
+      {workspace?.dirty ? <View accessibilityLabel={t("uncommittedChanges")} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.statusWarning }} /> : null}
       {canOpen ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Open workspace ${label}`} hitSlop={6} onPress={() => navigation?.openWorkspace({ workspaceId: workspace.id })}>
           <Icon name="ArrowUpRight" size={14} color={theme.colors.foregroundMuted} />
@@ -223,6 +225,7 @@ export function WorkspacePicker({
   allowNone?: boolean;
   maxHeight?: number;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const index = useWorkspaceIndex();
   const [query, setQuery] = useState("");
@@ -240,11 +243,10 @@ export function WorkspacePicker({
       <Field value={query} onChangeText={setQuery} placeholder={`Search ${index.workspaces.length} workspaces by project, branch, or path`} />
       <View style={{ maxHeight, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, overflow: "hidden" }}>
         <ScrollView contentContainerStyle={{ padding: 6, gap: 2 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-          {allowNone && !words ? <PickerRow icon="Globe" title="No project" detail="Global settings, extensions, and workflows only" selected={!value} onPress={() => onChange("")} /> : null}
+          {allowNone && !words ? <PickerRow icon="Globe" title={t("noProject")} detail={t("globalSettingsExtensionsAndWorkflowsOnly")} selected={!value} onPress={() => onChange("")} /> : null}
           {index.loading ? (
             <Txt size="sm" tone="muted" style={{ padding: 10 }}>
-              Loading workspaces…
-            </Txt>
+              {t("loadingWorkspaces")}</Txt>
           ) : null}
           {projects.map((project) => (
             <Stack key={project.id} gap={2} style={{ marginTop: 6 }}>
@@ -266,9 +268,9 @@ export function WorkspacePicker({
                   onPress={() => onChange(workspace.directory)}
                   badges={
                     <>
-                      {workspace.isMain ? <Badge label="main checkout" /> : workspace.kind === "worktree" ? <Badge label="worktree" /> : null}
+                      {workspace.isMain ? <Badge label={t("mainCheckout")} /> : workspace.kind === "worktree" ? <Badge label={t("worktree")} /> : null}
                       {workspace.pr?.number ? <Badge label={`#${workspace.pr.number}`} icon="GitPullRequest" /> : null}
-                      {workspace.dirty ? <Badge label="changes" tone="warning" /> : null}
+                      {workspace.dirty ? <Badge label={t("changes")} tone="warning" /> : null}
                     </>
                   }
                 />
@@ -277,16 +279,15 @@ export function WorkspacePicker({
           ))}
           {!index.loading && projects.length === 0 ? (
             <Txt size="sm" tone="muted" style={{ padding: 10 }}>
-              No workspace matches.
-            </Txt>
+              {t("noWorkspaceMatches")}</Txt>
           ) : null}
         </ScrollView>
       </View>
       <Row gap={8} align="flex-end">
         <View style={{ flex: 1 }}>
-          <Field label="Another directory" value={typed} onChangeText={setTyped} placeholder="/absolute/path" mono onSubmit={() => typed.trim() && onChange(typed.trim())} />
+          <Field label={t("anotherDirectory")} value={typed} onChangeText={setTyped} placeholder="/absolute/path" mono onSubmit={() => typed.trim() && onChange(typed.trim())} />
         </View>
-        <Button label="Use" disabled={!typed.trim()} onPress={() => onChange(typed.trim())} />
+        <Button label={t("use")} disabled={!typed.trim()} onPress={() => onChange(typed.trim())} />
       </Row>
       {value && !known ? (
         <Txt size="xs" tone="muted" mono>
@@ -329,6 +330,7 @@ export function WorkspacePickerModal({
 
 /** What pi does with a worktree's or an untrusted directory's `.pi/` files. */
 export function WorkspaceNotices({ cwd, what = "project workflows, settings, and extensions" }: { cwd: string; what?: string }) {
+  const { t } = usePiTranslation();
   const info = useDirInfo(cwd);
   const index = useWorkspaceIndex();
   if (!cwd || !info.data) return null;
@@ -338,7 +340,7 @@ export function WorkspaceNotices({ cwd, what = "project workflows, settings, and
     <Stack gap={8}>
       {!data.exists ? <Notice tone="danger">{`${cwd} does not exist on the daemon machine.`}</Notice> : null}
       {data.exists && !data.trusted ? (
-        <Notice tone="warning" title="pi does not trust this directory">
+        <Notice tone="warning" title={t("piDoesNotTrustThisDirectory")}>
           {`pi ignores its .pi folder, so ${what} here do not load. Start pi in this directory once and trust it, or set defaultProjectTrust to "always".`}
         </Notice>
       ) : null}

@@ -1,5 +1,6 @@
 // The Pi Rust pill in each agent's composer: a live label and icon for the agent's background
 // tasks, workflow runs, goal, and timers, and a popover with their full status.
+import { usePiTranslation } from "./messages";
 import type { PluginButtonContentProps, PluginButtonIconProps, PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
@@ -7,7 +8,6 @@ import { Pressable, View } from "react-native";
 import { isActive, statusLabel, type RunSummary } from "../shared/runs";
 import {
   agentStatusRpc,
-  bgLabel,
   isBad,
   pillLabel,
   pillVisible,
@@ -202,6 +202,7 @@ function List({ children }: { children: ReactNode }) {
 }
 
 function AgentStatus({ agentId, close }: { agentId: string; close: () => void }) {
+  const { t } = usePiTranslation();
   const { compact } = useUi();
   const status = useRpcQuery(agentStatusRpc, { agentId }, { refetchInterval: 1500 });
   const now = useNow(true);
@@ -224,7 +225,7 @@ function AgentStatus({ agentId, close }: { agentId: string; close: () => void })
           small
           variant="ghost"
           icon="ArrowUpRight"
-          label="Open"
+          label={t("open")}
           onPress={() => {
             close();
             openManager({ tab: "runs", cwd: data?.agent.cwd });
@@ -246,11 +247,11 @@ function AgentStatus({ agentId, close }: { agentId: string; close: () => void })
       {empty ? (
         <Empty
           icon="Coffee"
-          title="Nothing running"
+          title={t("nothingRunning")}
           body={
             data?.agent.isPi
-              ? "Background tasks, goals, and timers of this pi session show here, with workflow runs this agent started and runs in its folder that no other Paseo agent started."
-              : "Workflow runs this agent started show here, with runs in its folder that no other Paseo agent started."
+              ? t("backgroundTasksGoalsAndTimersOfThis")
+              : t("workflowRunsThisAgentStartedShowHere")
           }
         />
       ) : null}
@@ -259,13 +260,14 @@ function AgentStatus({ agentId, close }: { agentId: string; close: () => void })
 }
 
 function Approval({ run }: { run: RunSummary }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
     <View style={{ gap: 8, padding: 12, borderRadius: 10, backgroundColor: tint(theme.colors.statusWarning, 0.12), borderWidth: 1, borderColor: tint(theme.colors.statusWarning, 0.4) }}>
       <Row gap={8}>
         <Icon name="Hand" size={15} color={theme.colors.statusWarning} />
         <Txt size="sm" weight="600" style={{ flex: 1 }}>
-          {`${run.workflow} waits for your approval`}
+          {t("workflowAwaitsApproval", { workflow: run.workflow })}
         </Txt>
       </Row>
       <Txt size="sm" tone="muted">{`“${run.approval?.task ?? ""}”`}</Txt>
@@ -281,13 +283,14 @@ function taskTone(task: BgTask): Tone {
 }
 
 function Tasks({ tasks, sessionId, now }: { tasks: BgTask[]; sessionId: string; now: number }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [open, setOpen] = useState<string | null>(tasks.find((t) => t.status === "running")?.id ?? null);
   const running = tasks.filter((t) => t.status === "running").length;
   const shown = tasks.slice(0, 8);
   return (
     <Stack gap={8}>
-      <SectionTitle icon="SquareTerminal" title={running ? `Background tasks · ${running} running` : "Background tasks"} />
+      <SectionTitle icon="SquareTerminal" title={running ? t("backgroundTasksRunning", { count: running }) : t("backgroundTasks")} />
       <List>
         {shown.map((task, index) => {
           const expanded = open === task.id;
@@ -298,7 +301,7 @@ function Tasks({ tasks, sessionId, now }: { tasks: BgTask[]; sessionId: string; 
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded }}
-                accessibilityLabel={`${task.name}, ${bgLabel(task.status)}`}
+                accessibilityLabel={`${task.name}, ${t(task.status === "timed_out" ? "timedOut" : task.status === "killed" ? "stopped" : task.status)}`}
                 onPress={() => setOpen(expanded ? null : task.id)}
                 style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ padding: 10, gap: 3, backgroundColor: hovered ? theme.colors.surface2 : "transparent" })}
               >
@@ -307,7 +310,7 @@ function Tasks({ tasks, sessionId, now }: { tasks: BgTask[]; sessionId: string; 
                   <Txt size="sm" weight="600" numberOfLines={1} style={{ flex: 1 }}>
                     {task.name}
                   </Txt>
-                  <Badge label={task.exitCode !== null && task.status === "failed" ? `exit ${task.exitCode}` : bgLabel(task.status)} tone={tone === "accent" ? "accent" : tone} />
+                  <Badge label={task.exitCode !== null && task.status === "failed" ? t("taskExit", { code: task.exitCode }) : t(task.status === "timed_out" ? "timedOut" : task.status === "killed" ? "stopped" : task.status)} tone={tone === "accent" ? "accent" : tone} />
                   <Txt size="xs" tone="muted">
                     {time}
                   </Txt>
@@ -326,7 +329,7 @@ function Tasks({ tasks, sessionId, now }: { tasks: BgTask[]; sessionId: string; 
       </List>
       {tasks.length > shown.length ? (
         <Txt size="xs" tone="muted">
-          {`${tasks.length - shown.length} older tasks not shown`}
+          {t("olderTasksHidden", { count: tasks.length - shown.length })}
         </Txt>
       ) : null}
     </Stack>
@@ -334,6 +337,7 @@ function Tasks({ tasks, sessionId, now }: { tasks: BgTask[]; sessionId: string; 
 }
 
 function TaskDetail({ task, sessionId }: { task: BgTask; sessionId: string }) {
+  const { t } = usePiTranslation();
   const running = task.status === "running";
   const log = useRpcQuery(taskLogRpc, { sessionId, taskId: task.id, maxBytes: 6000 }, { refetchInterval: poll(running, 2000) });
   const [confirm, setConfirm] = useState(false);
@@ -349,11 +353,10 @@ function TaskDetail({ task, sessionId }: { task: BgTask; sessionId: string }) {
       {log.data?.text ? (
         <CodeBlock text={log.data.truncated ? `…\n${log.data.text}` : log.data.text} maxHeight={200} follow />
       ) : log.error ? (
-        <ErrorBox title="Cannot read the task output" error={log.error} />
+        <ErrorBox title={t("cannotReadTheTaskOutput")} error={log.error} />
       ) : log.isLoading ? null : (
         <Txt size="xs" tone="muted">
-          No output yet.
-        </Txt>
+          {t("noOutputYet2")}</Txt>
       )}
       <Row justify="space-between">
         <Txt size="xs" tone="muted">
@@ -364,7 +367,7 @@ function TaskDetail({ task, sessionId }: { task: BgTask; sessionId: string }) {
             small
             variant="danger"
             icon="Square"
-            label={confirm ? "Confirm stop" : "Stop"}
+            label={confirm ? t("confirmStop") : t("stop")}
             busy={stop.isPending}
             onPress={() => {
               if (!confirm) return setConfirm(true);
@@ -379,10 +382,11 @@ function TaskDetail({ task, sessionId }: { task: BgTask; sessionId: string }) {
 }
 
 function Runs({ runs, now, close }: { runs: RunSummary[]; now: number; close: () => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
     <Stack gap={8}>
-      <SectionTitle icon="Workflow" title="Workflow runs" />
+      <SectionTitle icon="Workflow" title={t("workflowRuns")} />
       <List>
         {runs.map((run, index) => {
           const live = isActive(run.status) && !run.stale;
@@ -390,7 +394,7 @@ function Runs({ runs, now, close }: { runs: RunSummary[]; now: number; close: ()
             <Pressable
               key={run.id}
               accessibilityRole="button"
-              accessibilityLabel={`Open run ${run.workflow}`}
+              accessibilityLabel={t("openRunByWorkflow", { workflow: run.workflow })}
               onPress={() => {
                 close();
                 openRun(run.id);
@@ -409,7 +413,7 @@ function Runs({ runs, now, close }: { runs: RunSummary[]; now: number; close: ()
                   {run.workflow}
                 </Txt>
                 <Txt size="xs" tone={run.status === "running" && !run.stale ? "muted" : runTone(run.status, run.stale)}>
-                  {statusLabel(run.status, run.stale)}
+                  {t(statusLabel(run.status, run.stale))}
                 </Txt>
                 <Txt size="xs" tone="muted">
                   {since(run.startedMs, live ? now : (run.endedMs ?? now)) || ""}
@@ -430,10 +434,11 @@ function Runs({ runs, now, close }: { runs: RunSummary[]; now: number; close: ()
 }
 
 function Goals({ goals, now }: { goals: Goal[]; now: number }) {
+  const { t } = usePiTranslation();
   const tone = (goal: Goal): Tone => (goal.status === "active" || goal.status === "auditing" ? "accent" : goal.status === "blocked" ? "danger" : "warning");
   return (
     <Stack gap={8}>
-      <SectionTitle icon="Target" title="Goal" />
+      <SectionTitle icon="Target" title={t("goal")} />
       {goals.slice(0, 2).map((goal) => (
         <List key={goal.id}>
           <Stack gap={6} style={{ padding: 10 }}>
@@ -448,12 +453,12 @@ function Goals({ goals, now }: { goals: Goal[]; now: number }) {
                 <View style={{ flex: 1 }}>
                   <ProgressBar value={goal.tasksDone / goal.taskCount} tone={tone(goal)} />
                 </View>
-                <Txt size="xs" tone="muted">{`${goal.tasksDone}/${goal.taskCount} tasks`}</Txt>
+                <Txt size="xs" tone="muted">{t("goalTaskProgress", { done: goal.tasksDone, total: goal.taskCount })}</Txt>
               </Row>
             ) : null}
             {goal.currentTask ? (
               <Txt size="xs" tone="muted" numberOfLines={2}>
-                {`Now: ${goal.currentTask}`}
+                {t("currentGoalTask", { task: goal.currentTask })}
               </Txt>
             ) : null}
             {goal.waitReason ? (
@@ -469,10 +474,11 @@ function Goals({ goals, now }: { goals: Goal[]; now: number }) {
 }
 
 function Timers({ timers, now }: { timers: Timer[]; now: number }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
     <Stack gap={8}>
-      <SectionTitle icon="AlarmClock" title="Timers" count={timers.length} />
+      <SectionTitle icon="AlarmClock" title={t("timers")} count={timers.length} />
       <List>
         {timers.map((timer, index) => (
           <Row key={timer.id} gap={8} style={{ padding: 10, borderTopWidth: index ? 1 : 0, borderColor: theme.colors.border }}>
@@ -487,7 +493,7 @@ function Timers({ timers, now }: { timers: Timer[]; now: number }) {
             </Stack>
             {timer.nextAt ? (
               <Txt size="xs" tone="muted">
-                {timer.nextAt > now ? `in ${formatDuration((timer.nextAt - now) / 1000)}` : "due"}
+                {timer.nextAt > now ? `in ${formatDuration((timer.nextAt - now) / 1000)}` : t("due")}
               </Txt>
             ) : null}
           </Row>

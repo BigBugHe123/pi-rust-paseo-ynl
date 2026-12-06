@@ -1,4 +1,5 @@
 // The live card of a workflow run in an agent's timeline.
+import { usePiTranslation } from "./messages";
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
@@ -24,6 +25,7 @@ function live(run: RunDetail): boolean {
 }
 
 function Frame({ workflow, right, children }: { workflow: string; right?: ReactNode; children?: ReactNode }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   return (
     <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface1, padding: compact ? 12 : 14, gap: 10 }}>
@@ -34,8 +36,7 @@ function Frame({ workflow, right, children }: { workflow: string; right?: ReactN
           </View>
           <Stack gap={0} style={{ flexShrink: 1, minWidth: 0 }}>
             <Txt size="xs" tone="muted">
-              Workflow run
-            </Txt>
+              {t("workflowRun")}</Txt>
             <Txt weight="600" numberOfLines={1}>
               {workflow}
             </Txt>
@@ -49,6 +50,7 @@ function Frame({ workflow, right, children }: { workflow: string; right?: ReactN
 }
 
 function RunCardBody({ runId, workflow }: { runId: string; workflow: string }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const query = useRpcQuery(
     runGetRpc,
@@ -71,7 +73,7 @@ function RunCardBody({ runId, workflow }: { runId: string; workflow: string }) {
     const message = errorMessage(query.error);
     return (
       <Frame workflow={workflow}>
-        {message.includes("No run") ? <Txt size="sm" tone="muted">{`Run ${runId} was deleted.`}</Txt> : <ErrorBox error={query.error} />}
+        {message.includes("No run") ? <Txt size="sm" tone="muted">{t("deletedRun", { id: runId })}</Txt> : <ErrorBox error={query.error} />}
       </Frame>
     );
   }
@@ -121,22 +123,21 @@ function RunCardBody({ runId, workflow }: { runId: string; workflow: string }) {
             <Icon name="Hand" size={14} color={warning} />
             <Stack gap={1} style={{ flex: 1 }}>
               <Txt size="sm" weight="600" tone="warning">
-                Waits for your approval
-              </Txt>
-              <Txt size="sm" numberOfLines={2}>{`“${run.approval.task}” · asked ${relativeTime(run.approval.askedMs)}`}</Txt>
+                {t("waitsForYourApproval")}</Txt>
+              <Txt size="sm" numberOfLines={2}>{t("approvalRequested", { task: run.approval.task, time: relativeTime(run.approval.askedMs, t) })}</Txt>
             </Stack>
           </Row>
           <ApprovalButtons id={run.id} small />
         </View>
       ) : null}
       <Row gap={6} wrap>
-        <Button small variant="outline" icon="SquareArrowOutUpRight" label="Open run" onPress={() => openRun(run.id)} />
+        <Button small variant="outline" icon="SquareArrowOutUpRight" label={t("openRun")} onPress={() => openRun(run.id)} />
         {left ? (
           <Button
             small
             variant="outline"
             icon="FastForward"
-            label="End wait"
+            label={t("endWait")}
             busy={control.isPending && control.variables?.action === "skip"}
             onPress={() => control.mutate({ id: run.id, action: "skip" })}
           />
@@ -146,7 +147,7 @@ function RunCardBody({ runId, workflow }: { runId: string; workflow: string }) {
             small
             variant="ghost"
             icon="Square"
-            label="Stop"
+            label={t("stop")}
             busy={control.isPending && control.variables?.action === "stop"}
             onPress={() => control.mutate({ id: run.id, action: "stop" })}
           />

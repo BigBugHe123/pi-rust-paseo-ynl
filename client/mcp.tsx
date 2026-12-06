@@ -1,5 +1,6 @@
 // The MCP tab: pi's MCP servers for the chosen workspace, with on and off, sign-in and sign-out
 // for OAuth servers, and adding and removing servers.
+import { usePiTranslation, type PiMessageKey, type PiTranslate } from "./messages";
 import type { RpcOutput } from "@getpaseo/plugin";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -19,6 +20,7 @@ import {
   mcpLogoutRpc,
   mcpRemoveRpc,
   mcpToggleRpc,
+  parseMcpServerDraft,
   parsePairs,
   type McpExposure,
   type McpServer,
@@ -52,27 +54,28 @@ const APPLIES = "New pi sessions pick it up; running ones need /reload.";
 
 type ListOutput = RpcOutput<typeof mcpListRpc>;
 
-function stateOf(server: McpServer): { label: string; tone: Tone } {
-  if (!server.enabled) return { label: "Off", tone: "muted" };
+function stateOf(server: McpServer, t: PiTranslate): { label: string; tone: Tone } {
+  if (!server.enabled) return { label: t("off"), tone: "muted" };
   switch (server.state) {
     case "connected":
-      return { label: "Connected", tone: "success" };
+      return { label: t("connected"), tone: "success" };
     case "needs-auth":
-      return { label: "Needs sign-in", tone: "warning" };
+      return { label: t("needsSignIn"), tone: "warning" };
     case "connecting":
-      return { label: "Connecting", tone: "muted" };
+      return { label: t("connecting"), tone: "muted" };
     case "failed":
-      return { label: "Failed", tone: "danger" };
+      return { label: t("failed"), tone: "danger" };
     case "disconnected":
-      return { label: "Disconnected", tone: "danger" };
+      return { label: t("disconnected"), tone: "danger" };
     case "closed":
-      return { label: "Closed", tone: "danger" };
+      return { label: t("closed"), tone: "danger" };
     default:
       return { label: server.state, tone: "muted" };
   }
 }
 
 export function McpTab({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const queries = useQueryClient();
   const input = { cwd: cwd || undefined };
   const list = useRpcQuery(mcpListRpc, input, { staleTime: 60_000 });
@@ -110,29 +113,29 @@ export function McpTab({ cwd }: { cwd: string }) {
   return (
     <Stack gap={16}>
       <Section
-        title="MCP servers"
-        description={data ? `${on} of ${data.servers.length} on. ${APPLIES}` : "pi connects to each server to check it, which can take a few seconds."}
+        title={t("mcpServers")}
+        description={data ? `${on} of ${data.servers.length} on. ${APPLIES}` : t("piConnectsToEachServerToCheck")}
         right={
           <Row gap={8}>
-            <Button small variant="outline" icon="RefreshCw" label="Refresh" busy={list.isFetching} onPress={() => void list.refetch()} />
-            <Button small variant="primary" icon="Plus" label="Add server" disabled={!data} onPress={() => setAdding(true)} />
+            <Button small variant="outline" icon="RefreshCw" label={t("refresh")} busy={list.isFetching} onPress={() => void list.refetch()} />
+            <Button small variant="primary" icon="Plus" label={t("addServer")} disabled={!data} onPress={() => setAdding(true)} />
           </Row>
         }
       >
         {!cwd ? (
           <Txt size="sm" tone="muted">
-            {`Global servers from ${data?.globalConfig ?? "~/.pi/agent/mcp.json"}. Choose a workspace at the top to include its .pi/mcp.json.`}
+            {t("globalMcpConfig", { path: data?.globalConfig ?? "~/.pi/agent/mcp.json" })}
           </Txt>
         ) : null}
         {failure ? (
-          <Notice tone="danger" title={failure.title} action={<Button small variant="ghost" label="Dismiss" onPress={() => setFailure(null)} />}>
+          <Notice tone="danger" title={failure.title} action={<Button small variant="ghost" label={t("dismiss")} onPress={() => setFailure(null)} />}>
             {failure.output ? <CodeBlock text={failure.output} maxHeight={200} /> : null}
           </Notice>
         ) : null}
-        {list.error ? <ErrorBox error={list.error} title="Could not list the MCP servers" /> : null}
-        {list.isLoading ? <Spinner label="Connecting to the MCP servers" /> : null}
+        {list.error ? <ErrorBox error={list.error} title={t("couldNotListTheMcpServers")} /> : null}
+        {list.isLoading ? <Spinner label={t("connectingToTheMcpServers")} /> : null}
         {data && data.errors.length > 0 ? (
-          <Notice tone="danger" title={data.errors.length === 1 ? "Config error" : `${data.errors.length} config errors`}>
+          <Notice tone="danger" title={data.errors.length === 1 ? t("configError") : `${data.errors.length} config errors`}>
             <Stack gap={4}>
               {data.errors.map((error) => (
                 <Txt key={error} size="sm" mono selectable>
@@ -146,9 +149,9 @@ export function McpTab({ cwd }: { cwd: string }) {
         {data && data.servers.length === 0 ? (
           <Empty
             icon="Plug"
-            title="No MCP servers yet"
+            title={t("noMcpServersYet")}
             body={`Add a server here, or add it to ${data.globalConfig}${data.projectConfig ? ` or ${data.projectConfig}` : ""}.`}
-            action={<Button small variant="primary" icon="Plus" label="Add server" onPress={() => setAdding(true)} />}
+            action={<Button small variant="primary" icon="Plus" label={t("addServer")} onPress={() => setAdding(true)} />}
           />
         ) : null}
         {data?.servers.map((server) => (
@@ -168,9 +171,9 @@ export function McpTab({ cwd }: { cwd: string }) {
       {signIn ? <SignIn cwd={cwd} server={signIn} onClose={() => setSignIn(null)} /> : null}
       <ConfirmModal
         open={removing !== null}
-        title="Remove MCP server"
+        title={t("removeMcpServer")}
         body={removing ? `Remove ${removing.name} from ${removing.source}? New pi sessions no longer load it.` : ""}
-        confirmLabel="Remove"
+        confirmLabel={t("remove")}
         danger
         busy={remove.isPending}
         onClose={() => setRemoving(null)}
@@ -197,9 +200,10 @@ function ServerCard({
   onSignOut: () => void;
   onRemove: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [open, setOpen] = useState(false);
-  const state = stateOf(server);
+  const state = stateOf(server, t);
   const count = server.tools.length;
   const editable = server.scope === "global" || server.scope === "project";
   return (
@@ -227,7 +231,7 @@ function ServerCard({
             <Txt size="sm" weight="500" tone={state.tone}>
               {state.label}
             </Txt>
-            <Txt size="sm" tone="muted">{`· ${server.exposure}`}</Txt>
+            <Txt size="sm" tone="muted">{`· ${MCP_EXPOSURES.find((mode) => mode === server.exposure) ? t(EXPOSURE_LABELS[server.exposure as McpExposure]) : server.exposure}`}</Txt>
             {count > 0 ? (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
                 <Txt size="sm" tone="muted">{`· ${count} ${count === 1 ? "tool" : "tools"}`}</Txt>
@@ -238,9 +242,9 @@ function ServerCard({
           </Row>
           {editable ? (
             <Row gap={6} style={{ marginLeft: "auto" }}>
-              {server.oauth && server.enabled && server.state === "needs-auth" ? <Button small variant="primary" icon="LogIn" label="Sign in" onPress={onSignIn} /> : null}
-              {server.oauth && server.state !== "needs-auth" ? <Button small variant="ghost" icon="LogOut" label="Sign out" busy={signingOut} onPress={onSignOut} /> : null}
-              <Button small variant="ghost" icon="Trash2" label="Remove" onPress={onRemove} />
+              {server.oauth && server.enabled && server.state === "needs-auth" ? <Button small variant="primary" icon="LogIn" label={t("signIn")} onPress={onSignIn} /> : null}
+              {server.oauth && server.state !== "needs-auth" ? <Button small variant="ghost" icon="LogOut" label={t("signOut")} busy={signingOut} onPress={onSignOut} /> : null}
+              <Button small variant="ghost" icon="Trash2" label={t("remove")} onPress={onRemove} />
             </Row>
           ) : null}
         </Row>
@@ -251,7 +255,7 @@ function ServerCard({
         ) : null}
         {server.override ? (
           <Txt size="xs" tone="muted" selectable>
-            {`Project override: ${server.override}`}
+            {t("projectOverride", { override: server.override })}
           </Txt>
         ) : null}
         {open ? (
@@ -267,6 +271,7 @@ function ServerCard({
 }
 
 function SignIn({ cwd, server, onClose }: { cwd: string; server: McpServer; onClose: () => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const queries = useQueryClient();
   const [id, setId] = useState<string | null>(null);
@@ -298,42 +303,41 @@ function SignIn({ cwd, server, onClose }: { cwd: string; server: McpServer; onCl
     onClose();
   };
   return (
-    <UiModal title={`Sign in to ${server.name}`} open onClose={close}>
+    <UiModal title={t("signInTo", { server: server.name })} open onClose={close}>
       <Stack gap={12}>
         {start.error ? <ErrorBox error={start.error} /> : null}
         {status.error ? <ErrorBox error={status.error} /> : null}
-        {!login && !start.error ? <Spinner label="Starting the sign-in" /> : null}
-        {login?.state === "starting" ? <Spinner label={`pi is connecting to ${server.name}`} /> : null}
+        {!login && !start.error ? <Spinner label={t("startingTheSignIn")} /> : null}
+        {login?.state === "starting" ? <Spinner label={t("piConnectingTo", { server: server.name })} /> : null}
         {login?.state === "waiting" && login.url ? (
           <>
-            <Txt size="sm">1. Open the sign-in page and sign in.</Txt>
+            <Txt size="sm">{t("oauthOpenSignInPage")}</Txt>
             <Row gap={8} wrap>
-              <Button small variant="primary" icon="ExternalLink" label="Open sign-in page" onPress={() => void openExternalUrl(login.url!)} />
+              <Button small variant="primary" icon="ExternalLink" label={t("openSignInPage")} onPress={() => void openExternalUrl(login.url!)} />
             </Row>
             <CodeBlock text={login.url} maxHeight={80} />
-            <Txt size="sm">2. If the browser runs on another device, the page it opens after you sign in does not load. Copy that page's address from the address bar and paste it here.</Txt>
+            <Txt size="sm">{t("oauthPasteRedirectFromOtherDevice")}</Txt>
             <Field value={pasted} onChangeText={setPasted} placeholder="http://127.0.0.1:…/callback?code=…" mono error={redirect.error ? redirect.error.message : null} />
             <Row gap={8} justify="space-between" wrap>
               <Row gap={6}>
                 <ActivityIndicator size="small" color={theme.colors.foregroundMuted} />
                 <Txt size="xs" tone="muted">
-                  Waiting for the browser
-                </Txt>
+                  {t("waitingForTheBrowser")}</Txt>
               </Row>
               <Row gap={8}>
-                <Button label="Cancel" variant="ghost" onPress={close} />
-                <Button label="Finish sign-in" variant="primary" disabled={!pasted.trim()} busy={redirect.isPending} onPress={() => redirect.mutate({ id: login.id, url: pasted.trim() })} />
+                <Button label={t("cancel")} variant="ghost" onPress={close} />
+                <Button label={t("finishSignIn")} variant="primary" disabled={!pasted.trim()} busy={redirect.isPending} onPress={() => redirect.mutate({ id: login.id, url: pasted.trim() })} />
               </Row>
             </Row>
           </>
         ) : null}
-        {login?.state === "done" ? <Notice tone="success" title="Signed in">{login.message ?? `pi can use ${server.name} now.`}</Notice> : null}
-        {login?.state === "failed" ? <Notice tone="danger" title="Sign-in failed">{login.message ?? "pi ended the sign-in without a message."}</Notice> : null}
-        {login?.state === "cancelled" ? <Notice tone="muted">{login.message ?? "Sign-in cancelled."}</Notice> : null}
+        {login?.state === "done" ? <Notice tone="success" title={t("signedIn")}>{login.message ?? `pi can use ${server.name} now.`}</Notice> : null}
+        {login?.state === "failed" ? <Notice tone="danger" title={t("signInFailed")}>{login.message ?? t("piEndedTheSignInWithoutA")}</Notice> : null}
+        {login?.state === "cancelled" ? <Notice tone="muted">{login.message ?? t("signInCancelled")}</Notice> : null}
         {!active || start.error ? (
           <Row gap={8} justify="flex-end">
-            {login?.state === "failed" || start.error ? <Button label="Try again" variant="outline" icon="RotateCcw" onPress={begin} /> : null}
-            <Button label="Close" variant="primary" onPress={close} />
+            {login?.state === "failed" || start.error ? <Button label={t("tryAgain")} variant="outline" icon="RotateCcw" onPress={begin} /> : null}
+            <Button label={t("close")} variant="primary" onPress={close} />
           </Row>
         ) : null}
       </Stack>
@@ -341,9 +345,10 @@ function SignIn({ cwd, server, onClose }: { cwd: string; server: McpServer; onCl
   );
 }
 
-const EXPOSURE_LABELS: Record<McpExposure, string> = { codemode: "Code mode", deferred: "Deferred", direct: "Direct", hidden: "Hidden" };
+const EXPOSURE_LABELS: Record<McpExposure, PiMessageKey> = { codemode: "codeMode", deferred: "deferred", direct: "direct", hidden: "hidden" };
 
 function AddServer({ cwd, trusted, existing, onClose }: { cwd: string; trusted: boolean; existing: McpServer[]; onClose: () => void }) {
+  const { t } = usePiTranslation();
   const canProject = Boolean(cwd) && trusted;
   const [name, setName] = useState("");
   const [scope, setScope] = useState<ScopeName>(canProject ? "project" : "global");
@@ -354,6 +359,30 @@ function AddServer({ cwd, trusted, existing, onClose }: { cwd: string; trusted: 
   const [env, setEnv] = useState("");
   const [headers, setHeaders] = useState("");
   const [exposure, setExposure] = useState<McpExposure>("codemode");
+  const [jsonDraft, setJsonDraft] = useState<string | null>(null);
+  const [jsonError, setJsonError] = useState(false);
+  const edit = <T,>(set: (value: T) => void) => (value: T) => {
+    setJsonDraft(null);
+    setJsonError(false);
+    set(value);
+  };
+  const readJson = (text: string) => {
+    setJsonDraft(text);
+    try {
+      const draft = parseMcpServerDraft(text);
+      if (draft.name !== undefined) setName(draft.name);
+      setTransport(draft.transport);
+      setUrl(draft.url);
+      setCommand(draft.command);
+      setArgs(draft.args);
+      setEnv(draft.env);
+      setHeaders(draft.headers);
+      setExposure(draft.exposure);
+      setJsonError(false);
+    } catch {
+      setJsonError(true);
+    }
+  };
   const add = useRpcMutation(mcpAddRpc, {
     invalidates: INVALIDATES,
     success: (result) => (result.ok ? `Added ${name}. ${APPLIES}` : null),
@@ -364,9 +393,16 @@ function AddServer({ cwd, trusted, existing, onClose }: { cwd: string; trusted: 
   const trimmed = name.trim();
   const nameError = trimmed && !NEW_SERVER_NAME.test(trimmed) ? "Use letters, digits, dots, dashes, and underscores, starting with a letter or digit." : null;
   const replaces = existing.find((server) => server.name === trimmed && server.scope === scope);
-  const envError = transport === "stdio" ? parsePairs(env, "environment variable").error : null;
-  const headerError = transport === "http" ? parsePairs(headers, "header").error : null;
-  const ready = Boolean(trimmed) && !nameError && !envError && !headerError && (transport === "http" ? Boolean(url.trim()) : Boolean(command.trim()));
+  const envPairs = parsePairs(env, "environment variable");
+  const headerPairs = parsePairs(headers, "header");
+  const envError = transport === "stdio" ? envPairs.error : null;
+  const headerError = transport === "http" ? headerPairs.error : null;
+  const argList = args.split(/\r?\n/).filter((arg) => arg !== "");
+  const server = transport === "http"
+    ? { type: transport, url: url.trim(), headers: Object.fromEntries(headerPairs.pairs), exposure }
+    : { type: transport, command: command.trim(), args: argList, env: Object.fromEntries(envPairs.pairs), exposure };
+  const formattedJson = JSON.stringify(trimmed ? { mcpServers: { [trimmed]: server } } : server, null, 2);
+  const ready = Boolean(trimmed) && !nameError && !jsonError && !envError && !headerError && (transport === "http" ? Boolean(url.trim()) : Boolean(command.trim()));
   const submit = () =>
     add.mutate({
       cwd: cwd || undefined,
@@ -375,70 +411,80 @@ function AddServer({ cwd, trusted, existing, onClose }: { cwd: string; trusted: 
       transport,
       url: url.trim(),
       command: command.trim(),
-      args: args.split(/\r?\n/).map((arg) => arg.trim()).filter(Boolean),
+      args: argList,
       env,
       headers,
       exposure,
     });
   return (
-    <UiModal title="Add an MCP server" open onClose={onClose}>
+    <UiModal title={t("addAnMcpServer")} open onClose={onClose}>
       <Stack gap={12}>
         <Field
-          label="Name"
+          label="JSON"
+          value={jsonDraft ?? formattedJson}
+          onChangeText={readJson}
+          multiline
+          minHeight={124}
+          mono
+          hint={t("mcpJsonHint")}
+          error={jsonError ? t("mcpJsonError") : undefined}
+        />
+        <Field
+          label={t("name")}
           value={name}
-          onChangeText={setName}
-          placeholder="docs"
+          onChangeText={edit(setName)}
+          placeholder={t("docs2")}
           error={nameError}
           hint={replaces ? `This replaces the ${replaces.scope} server ${replaces.name}.` : undefined}
           autoFocus
         />
         {canProject ? (
           <Chips
-            label="Where"
+            label={t("where")}
             options={[
-              { label: "This workspace", value: "project" as const },
-              { label: "Global", value: "global" as const },
+              { label: t("thisWorkspace"), value: "project" as const },
+              { label: t("global"), value: "global" as const },
             ]}
             value={scope}
             onChange={setScope}
           />
         ) : null}
         <Chips
-          label="Type"
+          label={t("type")}
           options={[
-            { label: "HTTP URL", value: "http" as const },
-            { label: "Command (stdio)", value: "stdio" as const },
+            { label: t("httpUrl"), value: "http" as const },
+            { label: t("commandStdio"), value: "stdio" as const },
           ]}
           value={transport}
-          onChange={setTransport}
+          onChange={edit(setTransport)}
         />
         {transport === "http" ? (
           <>
-            <Field label="URL" value={url} onChangeText={setUrl} placeholder="https://example.com/mcp" mono />
+            <Field label={t("url")} value={url} onChangeText={edit(setUrl)} placeholder="https://example.com/mcp" mono />
             <Field
-              label="Headers"
+              label={t("headers")}
               value={headers}
-              onChangeText={setHeaders}
+              onChangeText={edit(setHeaders)}
               placeholder={"X-Team=core\nAuthorization=Bearer ${API_TOKEN}"}
               multiline
               minHeight={64}
               mono
               error={headerError}
-              hint="One KEY=VALUE per line. Without an Authorization header, pi signs in with OAuth when the server asks."
+              hint={t("oneKeyValuePerLineWithoutAn")}
             />
           </>
         ) : (
           <>
-            <Field label="Command" value={command} onChangeText={setCommand} placeholder="npx" mono />
-            <Field label="Arguments" value={args} onChangeText={setArgs} placeholder={"-y\n@modelcontextprotocol/server-filesystem\n."} multiline minHeight={64} mono hint="One argument per line." />
-            <Field label="Environment" value={env} onChangeText={setEnv} placeholder="API_KEY=${MY_API_KEY}" multiline minHeight={64} mono error={envError} hint="One KEY=VALUE per line." />
+            <Field label={t("command")} value={command} onChangeText={edit(setCommand)} placeholder="npx" mono />
+            <Field label={t("arguments2")} value={args} onChangeText={edit(setArgs)} placeholder={"-y\n@modelcontextprotocol/server-filesystem\n."} multiline minHeight={64} mono hint={t("oneArgumentPerLine")} />
+            <Field label={t("environment")} value={env} onChangeText={edit(setEnv)} placeholder="API_KEY=${MY_API_KEY}" multiline minHeight={64} mono error={envError} hint={t("oneKeyValuePerLine")} />
           </>
         )}
-        <Chips label="Exposure" options={MCP_EXPOSURES.map((value) => ({ label: EXPOSURE_LABELS[value], value }))} value={exposure} onChange={setExposure} />
+        <Chips label={t("exposure")} options={MCP_EXPOSURES.map((value) => ({ label: t(EXPOSURE_LABELS[value]), value }))} value={exposure} onChange={edit(setExposure)} />
         {add.data && !add.data.ok ? <ErrorBox error={add.data.output || `pi exited with ${add.data.code}.`} /> : null}
         <Row gap={8} justify="flex-end">
-          <Button label="Cancel" variant="ghost" onPress={onClose} />
-          <Button label="Add server" variant="primary" disabled={!ready} busy={add.isPending} onPress={submit} />
+          <Button label={t("cancel")} variant="ghost" onPress={onClose} />
+          <Button label={t("addServer")} variant="primary" disabled={!ready} busy={add.isPending} onPress={submit} />
         </Row>
       </Stack>
     </UiModal>

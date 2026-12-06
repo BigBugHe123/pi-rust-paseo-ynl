@@ -1,6 +1,7 @@
 // The Context tab: what pi puts in every session's system prompt. SYSTEM.md and APPEND_SYSTEM.md,
 // globally and per workspace; the context files (AGENTS.md, CLAUDE.md) pi loads for the workspace;
 // and the `@path` includes of the context-include extension.
+import { usePiTranslation } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import { contextRpc, type ContextFile, type ResourceFile } from "../shared/resources";
@@ -20,32 +21,32 @@ function kb(bytes: number): string {
 }
 
 export function ContextTab({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const data = useRpcQuery(contextRpc, { cwd: cwd || undefined }, { staleTime: 10_000 });
   const value = data.data;
   return (
     <Stack gap={24}>
       {cwd ? <WorkspaceNotices cwd={cwd} what="the workspace's SYSTEM.md and APPEND_SYSTEM.md" /> : null}
       {data.error ? <ErrorBox error={data.error} /> : null}
-      {data.isLoading ? <Spinner label="Reading pi's prompt files" /> : null}
+      {data.isLoading ? <Spinner label={t("readingPiSPromptFiles")} /> : null}
       {value ? (
         <>
           <Section
-            title="System prompt"
-            description="SYSTEM.md replaces pi's built-in prompt, including its tool and safety rules. APPEND_SYSTEM.md adds a section to whichever prompt is in use. A workspace file wins over the global one. New pi sessions read them."
+            title={t("systemPrompt")}
+            description={t("systemMdReplacesPiSBuiltIn")}
           >
             <Row gap={8} wrap>
               <Txt size="sm" tone="muted">
-                In use:
-              </Txt>
+                {t("inUse")}</Txt>
               <Badge
                 icon="FileText"
                 tone={value.system.active === "default" ? "muted" : "accent"}
-                label={value.system.active === "default" ? "pi's built-in prompt" : value.system.active === "project" ? "workspace SYSTEM.md" : "global SYSTEM.md"}
+                label={value.system.active === "default" ? t("piSBuiltInPrompt") : value.system.active === "project" ? t("workspaceSystemMd") : t("globalSystemMd")}
               />
               <Txt size="sm" tone="muted">
                 +
               </Txt>
-              <Badge icon="ListPlus" tone={value.append.active === "none" ? "muted" : "accent"} label={value.append.active === "none" ? "no addendum" : value.append.active === "project" ? "workspace APPEND_SYSTEM.md" : "global APPEND_SYSTEM.md"} />
+              <Badge icon="ListPlus" tone={value.append.active === "none" ? "muted" : "accent"} label={value.append.active === "none" ? t("noAddendum") : value.append.active === "project" ? t("workspaceAppendSystemMd") : t("globalAppendSystemMd")} />
             </Row>
             <PromptPair
               cwd={cwd}
@@ -54,18 +55,17 @@ export function ContextTab({ cwd }: { cwd: string }) {
               project={value.system.project}
               active={value.system.active}
               template={SYSTEM_TEMPLATE}
-              note="Replaces pi's built-in prompt. Without tool rules, models may use tools poorly; APPEND_SYSTEM.md is usually what you want."
+              note={t("replacesPiSBuiltInPromptWithout")}
             />
             <PromptPair cwd={cwd} name="APPEND_SYSTEM.md" global={value.append.global} project={value.append.project} active={value.append.active} template={APPEND_TEMPLATE} />
           </Section>
           <Section
-            title="Context files"
-            description="pi adds these to every session here, in this order: the file in pi's agent directory, then one per directory from / down to the workspace. In each directory the first of AGENTS.override.md, AGENTS.md, and CLAUDE.md counts."
+            title={t("contextFiles")}
+            description={t("piAddsTheseToEverySessionHere")}
           >
             {value.contextFiles.length === 0 ? (
               <Txt size="sm" tone="muted">
-                No context files here.
-              </Txt>
+                {t("noContextFilesHere")}</Txt>
             ) : null}
             {value.contextFiles.map((file, index) => (
               <ContextFileCard key={file.path} file={file} index={index} cwd={cwd} />
@@ -75,15 +75,15 @@ export function ContextTab({ cwd }: { cwd: string }) {
                 key={file.path}
                 cwd={cwd}
                 file={file}
-                title={file.origin === "agent" ? "Global AGENTS.md" : "This workspace's AGENTS.md"}
-                description={file.origin === "agent" ? "Every pi session reads it, in every directory." : "Sessions in this workspace and below read it. Commit it to share it."}
+                title={file.origin === "agent" ? t("globalAgentsMd") : t("thisWorkspaceSAgentsMd")}
+                description={file.origin === "agent" ? t("everyPiSessionReadsItInEvery") : t("sessionsInThisWorkspaceAndBelowRead")}
                 template={CONTEXT_TEMPLATE}
-                createLabel="Create"
+                createLabel={t("create")}
               />
             ))}
           </Section>
-          <Section title="Includes" description="With the context-include extension on, a line that is only @path/to/file.md in a context file pulls that file into the prompt. Paths are relative to the context file; ~ is your home directory.">
-            <ExtensionGate name="context-include">Context files keep their @path lines as plain text until it is on.</ExtensionGate>
+          <Section title={t("includes")} description={t("withTheContextIncludeExtensionOnA")}>
+            <ExtensionGate name="context-include">{t("contextFilesKeepTheirPathLinesAs")}</ExtensionGate>
             <ConfigFiles name="context-include" cwd={cwd} />
           </Section>
         </>
@@ -109,14 +109,15 @@ function PromptPair({
   template: string;
   note?: string;
 }) {
-  const inUse = <Badge label="in use" tone="success" icon="Check" />;
-  const shadowed = <Badge label="overridden" tone="warning" />;
+  const { t } = usePiTranslation();
+  const inUse = <Badge label={t("inUse2")} tone="success" icon="Check" />;
+  const shadowed = <Badge label={t("overridden")} tone="warning" />;
   return (
     <Stack gap={10}>
       <FileCard
         cwd={cwd}
         file={global}
-        title={`Global ${name}`}
+        title={t("globalNamed", { name })}
         description={global.exists ? undefined : note}
         template={template}
         badges={global.exists ? (active === "global" ? inUse : active === "project" ? shadowed : null) : null}
@@ -125,7 +126,7 @@ function PromptPair({
         <FileCard
           cwd={cwd}
           file={project}
-          title={`Workspace ${name}`}
+          title={t("workspaceNamed", { name })}
           description={project.exists ? undefined : `In ${shortPath(project.path.replace(/\/[^/]+$/, ""))}. Wins over the global file in this workspace.`}
           template={template}
           badges={project.exists && active === "project" ? inUse : null}
@@ -136,8 +137,9 @@ function PromptPair({
 }
 
 function ContextFileCard({ file, index, cwd }: { file: ContextFile; index: number; cwd: string }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
-  const label = file.origin === "agent" ? "pi agent directory" : file.origin === "workspace" ? "This workspace" : shortPath(file.path.replace(/\/[^/]+$/, "") || "/");
+  const label = file.origin === "agent" ? t("piAgentDirectory") : file.origin === "workspace" ? t("thisWorkspace") : shortPath(file.path.replace(/\/[^/]+$/, "") || "/");
   return (
     <FileCard
       cwd={cwd}
@@ -160,12 +162,12 @@ function ContextFileCard({ file, index, cwd }: { file: ContextFile; index: numbe
                   {`@${include.ref}${include.exists ? "" : " (missing)"}`}
                 </Txt>
               </View>
-              <Txt size="xs" tone="muted">{`line ${include.line}`}</Txt>
+              <Txt size="xs" tone="muted">{t("lineNumber", { number: include.line })}</Txt>
             </Row>
           ))}
         </Stack>
       ) : null}
-      {file.origin === "parent" ? <Notice tone="muted">This file is above the workspace, so other projects under the same directory read it too.</Notice> : null}
+      {file.origin === "parent" ? <Notice tone="muted">{t("thisFileIsAboveTheWorkspaceSo")}</Notice> : null}
     </FileCard>
   );
 }

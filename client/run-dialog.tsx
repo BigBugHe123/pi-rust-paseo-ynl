@@ -1,5 +1,6 @@
 // Starts a run of a saved workflow: where it runs (this workspace, another one, or a new
 // worktree), models marked `ask`, the `{{inputs}}`, and background or foreground.
+import { usePiTranslation } from "./messages";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -33,6 +34,7 @@ function suggestedModels(workflow: Workflow | null, listed: readonly string[]): 
 }
 
 function ModelChoice({ label, value, onChange, suggestions, models }: { label: string; value: string; onChange: (value: string) => void; suggestions: readonly string[]; models: readonly string[] }) {
+  const { t } = usePiTranslation();
   const chip = !value ? INHERIT : suggestions.includes(value) ? value : OTHER;
   const needle = value.trim().toLowerCase();
   const matches = chip === OTHER && needle ? models.filter((model) => model !== value && model.toLowerCase().includes(needle)).slice(0, 6) : [];
@@ -40,7 +42,7 @@ function ModelChoice({ label, value, onChange, suggestions, models }: { label: s
     <Stack gap={8}>
       <Chips
         label={label}
-        options={[{ label: "Inherit", value: INHERIT }, ...suggestions.map((model) => ({ label: model, value: model })), { label: "Other", value: OTHER }]}
+        options={[{ label: t("inherit2"), value: INHERIT }, ...suggestions.map((model) => ({ label: model, value: model })), { label: t("other"), value: OTHER }]}
         value={chip}
         onChange={(next: string) => {
           if (next === INHERIT) onChange("");
@@ -49,7 +51,7 @@ function ModelChoice({ label, value, onChange, suggestions, models }: { label: s
         }}
       />
       {chip === OTHER ? (
-        <Field value={value.trimStart()} onChangeText={onChange} placeholder="provider/model-id" mono hint="Empty inherits the workflow default or the session model." />
+        <Field value={value.trimStart()} onChangeText={onChange} placeholder="provider/model-id" mono hint={t("emptyInheritsTheWorkflowDefaultOrThe")} />
       ) : null}
       {matches.length ? (
         <Row gap={4} wrap>
@@ -148,6 +150,7 @@ function OptionCard({ icon, title, subtitle, selected, onPress, children }: { ic
 
 /** The project a new worktree branches off: the chosen one, and a filterable list to change it. */
 function ProjectChoice({ projects, value, onChange }: { projects: readonly ProjectInfo[]; value: ProjectInfo | null; onChange: (id: string) => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [changing, setChanging] = useState(value === null);
   const [filter, setFilter] = useState("");
@@ -160,7 +163,7 @@ function ProjectChoice({ projects, value, onChange }: { projects: readonly Proje
         <Icon name="FolderGit2" size={15} color={theme.colors.foregroundMuted} />
         <Stack gap={0} style={{ flex: 1 }}>
           <Txt size="sm" weight="600" numberOfLines={1}>
-            {value ? value.name : "Choose a project"}
+            {value ? value.name : t("chooseAProject")}
           </Txt>
           {value ? (
             <Txt size="xs" tone="muted" mono numberOfLines={1}>
@@ -168,11 +171,11 @@ function ProjectChoice({ projects, value, onChange }: { projects: readonly Proje
             </Txt>
           ) : null}
         </Stack>
-        {projects.length > 1 ? <Button small variant="ghost" label={changing ? "Done" : "Change"} onPress={() => setChanging(!changing)} /> : null}
+        {projects.length > 1 ? <Button small variant="ghost" label={changing ? t("done") : t("change")} onPress={() => setChanging(!changing)} /> : null}
       </Row>
       {changing ? (
         <Stack gap={8}>
-          {projects.length > 8 ? <Field value={filter} onChangeText={setFilter} placeholder={`Filter ${projects.length} projects`} /> : null}
+          {projects.length > 8 ? <Field value={filter} onChangeText={setFilter} placeholder={t("filterProjects", { count: projects.length })} /> : null}
           <Chips
             options={shown.map((project) => ({ label: project.name, value: project.id }))}
             value={value?.id}
@@ -184,7 +187,7 @@ function ProjectChoice({ projects, value, onChange }: { projects: readonly Proje
           />
           {matches.length > shown.length ? (
             <Txt size="xs" tone="muted">
-              {`${matches.length - shown.length} more; type to filter.`}
+              {t("moreProjects", { count: matches.length - shown.length })}
             </Txt>
           ) : null}
         </Stack>
@@ -211,6 +214,7 @@ export function RunDialog({
   agentId?: string;
   onStarted?: (runId: string) => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const visible = open && target !== null;
   const sourceDir = definitionCwd ?? cwd;
@@ -325,24 +329,24 @@ export function RunDialog({
 
   return (
     <UiModal
-      title={target ? `Run ${target.name}` : "Run workflow"}
+      title={target ? `Run ${target.name}` : t("runWorkflow")}
       open={visible}
       onClose={() => {
         if (!busy) onClose();
       }}
       contentContainerStyle={{ gap: 22 }}
     >
-      {definition.isLoading ? <Spinner label="Reading the workflow…" /> : null}
-      {definition.error ? <ErrorBox title="Cannot read the workflow" error={definition.error} /> : null}
-      {parsed && !parsed.ok ? <ErrorBox title="The workflow is not valid" error={parsed.error} /> : null}
+      {definition.isLoading ? <Spinner label={t("readingTheWorkflow")} /> : null}
+      {definition.error ? <ErrorBox title={t("cannotReadTheWorkflow")} error={definition.error} /> : null}
+      {parsed && !parsed.ok ? <ErrorBox title={t("theWorkflowIsNotValid")} error={parsed.error} /> : null}
       {workflow ? (
         <>
           <Stack gap={8}>
             <Row gap={6} wrap>
-              <Badge label={target?.source === "project" ? "project" : "global"} icon={target?.source === "project" ? "FolderGit2" : "Globe"} />
-              <Badge label={workflow.mode ?? "fixed"} tone={workflow.mode === "dynamic" ? "accent" : "muted"} />
+              <Badge label={target?.source === "project" ? t("project") : t("global2")} icon={target?.source === "project" ? "FolderGit2" : "Globe"} />
+              <Badge label={workflow.mode ?? t("fixed2")} tone={workflow.mode === "dynamic" ? "accent" : "muted"} />
               <Badge label={`${workflow.steps.length} step${workflow.steps.length === 1 ? "" : "s"}`} icon="ListOrdered" />
-              {workflow.context && workflow.context !== "handoff" ? <Badge label={`context: ${workflow.context}`} /> : null}
+              {workflow.context && workflow.context !== "handoff" ? <Badge label={t("workflowContext", { context: workflow.context })} /> : null}
             </Row>
             {workflow.description ? (
               <Txt size="sm" tone="muted" numberOfLines={3}>
@@ -351,14 +355,14 @@ export function RunDialog({
             ) : null}
           </Stack>
 
-          <Block title="Where" hint="Step agents work in this directory and read its .pi folder.">
+          <Block title={t("where")} hint={t("stepAgentsWorkInThisDirectoryAnd")}>
             {cwd ? (
-              <OptionCard icon="MapPin" title="This workspace" subtitle={<WorkspaceChip dir={cwd} open={false} />} selected={where === "here"} onPress={() => setWhere("here")} />
+              <OptionCard icon="MapPin" title={t("thisWorkspace")} subtitle={<WorkspaceChip dir={cwd} open={false} />} selected={where === "here"} onPress={() => setWhere("here")} />
             ) : null}
             <OptionCard
               icon="FolderSearch"
-              title="Another workspace"
-              subtitle={where === "other" && otherDir ? <WorkspaceChip dir={otherDir} open={false} /> : "Pick a workspace or a directory"}
+              title={t("anotherWorkspace")}
+              subtitle={where === "other" && otherDir ? <WorkspaceChip dir={otherDir} open={false} /> : t("pickAWorkspaceOrADirectory")}
               selected={where === "other"}
               onPress={() => setWhere("other")}
             >
@@ -366,21 +370,21 @@ export function RunDialog({
             </OptionCard>
             <OptionCard
               icon="GitBranchPlus"
-              title="New worktree"
-              subtitle={project ? `Branch off ${project.name} in a new Paseo workspace` : "Branch off a project in a new Paseo workspace"}
+              title={t("newWorktree")}
+              subtitle={project ? `Branch off ${project.name} in a new Paseo workspace` : t("branchOffAProjectInANew")}
               selected={where === "worktree"}
               onPress={() => setWhere("worktree")}
             >
               <ProjectChoice key={contextProject?.id ?? "none"} projects={index.projects} value={project} onChange={setProjectId} />
               <View style={{ flexDirection: compact ? "column" : "row", gap: 10 }}>
                 <View style={{ flex: 1 }}>
-                  <Field label="Branch" value={branch} onChangeText={setBranch} placeholder="Paseo names the branch" mono />
+                  <Field label={t("branch")} value={branch} onChangeText={setBranch} placeholder={t("paseoNamesTheBranch")} mono />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Field label="Base" value={base} onChangeText={setBase} placeholder="The project's default branch" mono />
+                  <Field label={t("base")} value={base} onChangeText={setBase} placeholder={t("theProjectSDefaultBranch")} mono />
                 </View>
               </View>
-              <Field label="Workspace title" value={title} onChangeText={setTitle} placeholder={`${target?.name ?? "workflow"} run`} />
+              <Field label={t("workspaceTitle")} value={title} onChangeText={setTitle} placeholder={`${target?.name ?? "workflow"} run`} />
             </OptionCard>
             {where !== "worktree" && runDir ? <WorkspaceNotices cwd={runDir} what="project skills, settings, and extensions" /> : null}
           </Block>
@@ -388,7 +392,7 @@ export function RunDialog({
           <View style={{ flexDirection: twoColumns ? "row" : "column", gap: 22, alignItems: "flex-start" }}>
             {asks.length > 0 ? (
               <View style={{ flex: twoColumns ? 1 : undefined, alignSelf: "stretch" }}>
-                <Block title="Models" hint="The workflow asks for these when it starts. Inherit uses the workflow default, else pi's default model.">
+                <Block title={t("models")} hint={t("theWorkflowAsksForTheseWhenIt")}>
                   {asks.map((ask) => (
                     <ModelChoice
                       key={ask.target}
@@ -404,11 +408,11 @@ export function RunDialog({
             ) : null}
             {inputs.length > 0 ? (
               <View style={{ flex: twoColumns ? 1 : undefined, alignSelf: "stretch" }}>
-                <Block title="Inputs" hint="Values for the {{placeholders}} of the prompts.">
+                <Block title={t("inputs")} hint={t("valuesForThePlaceholdersOfThePrompts", { placeholders: "{{placeholders}}" })}>
                   {inputs.map((name) => (
                     <Field
                       key={name}
-                      label={name === "goal" ? "Goal: what must the workflow reach?" : name}
+                      label={name === "goal" ? t("goalWhatMustTheWorkflowReach") : name}
                       value={values[name] ?? ""}
                       onChangeText={(text) => setValues((current) => ({ ...current, [name]: text }))}
                       placeholder={`{{${name}}}`}
@@ -421,10 +425,10 @@ export function RunDialog({
             ) : null}
           </View>
 
-          <Block title="Options">
+          <Block title={t("options")}>
             <Toggle
-              label="Run in the background"
-              hint="Background runs keep going when the plugin stops; foreground runs stop as interrupted and can resume."
+              label={t("runInTheBackground")}
+              hint={t("backgroundRunsKeepGoingWhenThePlugin2")}
               value={runInBackground}
               onChange={setBackground}
             />
@@ -443,11 +447,11 @@ export function RunDialog({
                 </Row>
               ) : missing.length ? (
                 <Txt size="xs" tone="muted">
-                  {`Needs ${missing.join(", ")}`}
+                  {t("missingArguments", { arguments: missing.join(", ") })}
                 </Txt>
               ) : !placeReady ? (
                 <Txt size="xs" tone="muted">
-                  {where === "worktree" ? "Choose a project." : "Choose where to run."}
+                  {where === "worktree" ? t("chooseAProject2") : t("chooseWhereToRun")}
                 </Txt>
               ) : (
                 <Txt size="xs" tone="muted" numberOfLines={1}>
@@ -456,8 +460,8 @@ export function RunDialog({
               )}
             </View>
             <Row gap={8} justify="flex-end">
-              <Button label="Cancel" variant="ghost" disabled={busy} onPress={onClose} />
-              <Button label={where === "worktree" ? "Create and run" : "Run"} icon="Play" variant="primary" busy={busy} disabled={!ready} onPress={() => void submit()} />
+              <Button label={t("cancel")} variant="ghost" disabled={busy} onPress={onClose} />
+              <Button label={where === "worktree" ? t("createAndRun") : t("run")} icon="Play" variant="primary" busy={busy} disabled={!ready} onPress={() => void submit()} />
             </Row>
           </View>
         </>

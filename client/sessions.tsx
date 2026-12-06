@@ -1,4 +1,5 @@
 // pi's saved sessions, by workspace: list, delete, and prune.
+import { usePiTranslation } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -34,6 +35,7 @@ function useSessions(cwd: string, everywhere: boolean) {
 }
 
 export function SessionsTab({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [all, setAll] = useState(!cwd);
   const everywhere = all || !cwd;
@@ -70,29 +72,28 @@ export function SessionsTab({ cwd }: { cwd: string }) {
         {cwd ? (
           <Chips
             options={[
-              { label: "This workspace", value: "project" },
-              { label: "Every workspace", value: "all" },
+              { label: t("thisWorkspace"), value: "project" },
+              { label: t("everyWorkspace"), value: "all" },
             ]}
             value={everywhere ? "all" : "project"}
             onChange={(value) => setAll(value === "all")}
           />
         ) : (
           <Txt size="sm" tone="muted">
-            Every workspace. Choose one at the top to see only its sessions.
-          </Txt>
+            {t("everyWorkspaceChooseOneAtTheTop")}</Txt>
         )}
         <Row gap={6}>
           {selected.length > 0 ? <Button small variant="danger" icon="Trash2" label={`Delete ${selected.length}`} busy={remove.isPending} onPress={() => setConfirm(true)} /> : null}
-          <IconButton icon="RefreshCw" label="Refresh" onPress={() => void list.refetch()} />
+          <IconButton icon="RefreshCw" label={t("refresh")} onPress={() => void list.refetch()} />
         </Row>
       </Row>
 
       <Field value={filter} onChangeText={setFilter} placeholder={`Search ${raw.length} sessions by name, first prompt, directory, or id`} />
-      {list.isLoading ? <Spinner label="Reading sessions" /> : null}
+      {list.isLoading ? <Spinner label={t("readingSessions")} /> : null}
       {list.error ? <ErrorBox error={list.error} /> : null}
       {list.data && sessions.length === 0 ? (
         <Card>
-          <Empty icon="History" title="No sessions" body={filter ? "Nothing matches the search." : "pi saves a session file for each conversation."} />
+          <Empty icon="History" title={t("noSessions")} body={filter ? t("nothingMatchesTheSearch") : t("piSavesASessionFileForEach")} />
         </Card>
       ) : null}
       {groups.map(([dir, items]) => (
@@ -135,14 +136,14 @@ export function SessionsTab({ cwd }: { cwd: string }) {
                   </View>
                   <Stack gap={1} style={{ flex: 1 }}>
                     <Txt size="sm" weight="500" numberOfLines={1}>
-                      {session.name ?? (session.firstMessage.replace(/<[^>]+>/g, " ").split("\n").find((line) => line.trim()) || "(empty)")}
+                      {session.name ?? (session.firstMessage.replace(/<[^>]+>/g, " ").split("\n").find((line) => line.trim()) || t("empty"))}
                     </Txt>
                     <Txt size="xs" tone="muted" numberOfLines={1}>
                       {`${session.shortId} · ${session.messageCount} messages · $${session.cost.toFixed(2)}`}
                     </Txt>
                   </Stack>
                   <Txt size="xs" tone="muted">
-                    {relativeTime(session.modified ? Date.parse(session.modified) : null)}
+                    {relativeTime(session.modified ? Date.parse(session.modified) : null, t)}
                   </Txt>
                 </Pressable>
               );
@@ -151,25 +152,25 @@ export function SessionsTab({ cwd }: { cwd: string }) {
         </Stack>
       ))}
 
-      <Section title="Prune" description={`Delete sessions with no activity for a while${everywhere ? " in every workspace" : " in this workspace"}.`}>
+      <Section title={t("prune")} description={`Delete sessions with no activity for a while${everywhere ? " in every workspace" : " in this workspace"}.`}>
         <Card>
           <Row gap={8} wrap align="flex-end">
             <View style={{ width: 150 }}>
-              <Field label="Older than" value={olderThan} onChangeText={setOlderThan} placeholder="30d" error={validDuration ? null : "such as 30d, 12h, 2w"} />
+              <Field label={t("olderThan")} value={olderThan} onChangeText={setOlderThan} placeholder="30d" error={validDuration ? null : "such as 30d, 12h, 2w"} />
             </View>
-            <Button label="Preview" variant="outline" disabled={!validDuration} busy={prune.isPending && prune.variables?.dryRun} onPress={() => prune.mutate({ cwd: cwd || undefined, all: everywhere, olderThan: olderThan.trim(), dryRun: true })} />
-            <Button label="Prune" variant="danger" disabled={!validDuration} busy={prune.isPending && !prune.variables?.dryRun} onPress={() => setConfirmPrune(true)} />
-            {result ? <Badge label={result.ok ? "done" : `failed (exit ${result.code})`} tone={result.ok ? "success" : "danger"} /> : null}
+            <Button label={t("preview")} variant="outline" disabled={!validDuration} busy={prune.isPending && prune.variables?.dryRun} onPress={() => prune.mutate({ cwd: cwd || undefined, all: everywhere, olderThan: olderThan.trim(), dryRun: true })} />
+            <Button label={t("prune")} variant="danger" disabled={!validDuration} busy={prune.isPending && !prune.variables?.dryRun} onPress={() => setConfirmPrune(true)} />
+            {result ? <Badge label={result.ok ? t("done2") : `failed (exit ${result.code})`} tone={result.ok ? "success" : "danger"} /> : null}
           </Row>
-          {result ? <CodeBlock text={result.output || (result.ok ? "Nothing to prune." : `exit ${result.code}`)} maxHeight={200} /> : null}
+          {result ? <CodeBlock text={result.output || (result.ok ? t("nothingToPrune") : `exit ${result.code}`)} maxHeight={200} /> : null}
         </Card>
       </Section>
 
       <ConfirmModal
         open={confirm}
-        title="Delete sessions"
+        title={t("deleteSessions")}
         body={`Delete ${selected.length} session file${selected.length === 1 ? "" : "s"}? This cannot be undone.`}
-        confirmLabel="Delete"
+        confirmLabel={t("delete")}
         danger
         onClose={() => setConfirm(false)}
         onConfirm={() => {
@@ -179,9 +180,9 @@ export function SessionsTab({ cwd }: { cwd: string }) {
       />
       <ConfirmModal
         open={confirmPrune}
-        title="Prune sessions"
+        title={t("pruneSessions")}
         body={`Delete every session with no activity for ${olderThan}${everywhere ? " in every workspace" : " in this workspace"}? Preview first to see the list.`}
-        confirmLabel="Prune"
+        confirmLabel={t("prune")}
         danger
         onClose={() => setConfirmPrune(false)}
         onConfirm={() => {

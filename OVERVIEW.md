@@ -28,15 +28,18 @@ Each pi agent's composer gets a **Pi Rust** pill beside Tasks and Subagents, and
 
 A **Workflows** panel in each workspace shows that workspace's workflows and runs, and fits a narrow pane or the Explorer. The sidebar row counts active runs and runs waiting for approval. In an agent's composer, `/workflow run <name> key=value` starts a run and adds a live run card to that agent's timeline, and `--worktree` runs it in a new worktree. `/workflow approve`, `stop`, `resume`, and `skip` control runs, `/workflow new` opens the editor on a new workflow, and `/pi-ext install <source>` manages extensions.
 
+The Pi composer adds a basic tool picker and an approval selector. Auto approves read-only calls, Ask confirms each call, and Bypass runs enabled tools without prompting. Changes to one chat are saved with that chat and take effect on its next turn. While Pi is replying, **Steer** sends guidance into the current run, **Append** adds a Pi follow-up after its current work, and **Queue** waits for the run and its follow-ups to end before starting a new Paseo turn. Pending follow-ups and queued messages can each be deleted individually. Reopen a Pi session that was already running before the plugin was installed to load its follow-up controls.
+
 Paseo agents get two tools, `pi_workflows` and `pi_extensions`, so an agent can create, run (also in a new worktree), and watch workflows, or manage extensions. An agent that starts a run gets the step reports as a message when the run ends. The tools cannot approve tasks; you approve them in Paseo or pi.
 
 ## Setup
 
-Install Pi Rust on the daemon machine, and install the `workflows` extension (`marketplace:workflows`) for workflows; the Extensions tab can install it. The plugin finds pi through its settings, `$PI_BIN`, or `PATH`, and reads `~/.pi/agent` unless `PI_CODING_AGENT_DIR` or the plugin settings name another directory. It needs Paseo 0.15.0 or later. It has been tested on Linux.
+Install Pi Rust on the daemon machine. For workflows, install the `workflows` extension (`marketplace:workflows`) from the Extensions tab. The plugin finds pi through its settings, `$PI_BIN`, or `PATH`, and reads `~/.pi/agent` unless `PI_CODING_AGENT_DIR` or the plugin settings name another directory. It requires Paseo 0.19.2 or later.
 
 ## Settings
 
 - **pi binary, agent directory, workflow runner.** Paths, when the defaults do not find them.
+- **Pi session defaults.** Edit the default tools, approval mode, and model in Pi's `settings.json`.
 - **Run in the background by default.** Background runs keep going when the plugin stops. Foreground runs belong to the plugin and stop as interrupted when it stops or reloads; they can resume.
 - **Report run ends to the agent that started the run.** Sends the step reports to that agent as a message.
 - **Agents with the tools.** Every agent, every agent except pi agents (which have their own `workflow` tool), or none.

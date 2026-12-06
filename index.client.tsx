@@ -1,5 +1,7 @@
+import { messages } from "./client/messages";
 import type { PluginClientContext, PluginCommandCapabilities } from "@getpaseo/plugin/client";
 import { piRustIcon } from "./client/brand";
+import { ChatFollowUpControl, ChatPendingFollowUpsControl, ChatPermissionControl, ChatQueueControl, ChatSteerControl, ChatToolsControl } from "./client/chat-policy";
 import { setClient, PANEL_ID, SCREEN_ID, type ManagerParams } from "./client/host";
 import { createWorktree } from "./client/workspaces";
 import { ManagerScreen, WorkflowsPanel } from "./client/manager";
@@ -48,12 +50,18 @@ export default function contribute(client: PluginClientContext) {
   client.addSidebarHeaderItem({ id: "pi-rust", title: "Pi Rust", Component: SidebarItem });
   client.addWorkspacePanel({
     id: PANEL_ID,
-    title: "Workflows",
+    title: messages.message("workflows"),
     icon: "Workflow",
     locations: ["workspace", "explorer"],
     Component: WorkflowsPanel,
   });
   client.addSettingsScreen({ id: "settings", title: "Pi Rust", icon: { svg: piRustIcon }, Component: SettingsScreen });
+  client.addComposerItem({ id: "pi-tools", Component: ChatToolsControl });
+  client.addComposerItem({ id: "pi-permission", Component: ChatPermissionControl });
+  client.addComposerItem({ id: "pi-steer", Component: ChatSteerControl });
+  client.addComposerItem({ id: "pi-follow-up", Component: ChatFollowUpControl });
+  client.addComposerItem({ id: "pi-queue", Component: ChatQueueControl });
+  client.addComposerItem({ id: "pi-pending-follow-ups", Component: ChatPendingFollowUpsControl });
   client.addTimelineRenderer({
     kind: RUN_CARD_KIND,
     version: RUN_CARD_VERSION,
@@ -63,7 +71,7 @@ export default function contribute(client: PluginClientContext) {
 
   client.addCommandCenterItem({
     id: "open",
-    title: "Pi Rust: Open",
+    title: messages.message("piRustOpen"),
     icon: { svg: piRustIcon },
     keywords: ["pi", "pi rust", "pi-rust", "overview", "doctor", "update"],
     context: "global",
@@ -71,7 +79,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "extensions",
-    title: "Pi Rust: Manage extensions",
+    title: messages.message("piRustManageExtensions"),
     icon: "Puzzle",
     keywords: ["pi", "extensions", "marketplace", "install"],
     context: "global",
@@ -79,7 +87,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "mcp",
-    title: "Pi Rust: MCP servers",
+    title: messages.message("piRustMcpServers"),
     icon: "Plug",
     keywords: ["pi", "mcp", "servers", "sign in", "oauth"],
     context: "global",
@@ -87,7 +95,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "runs",
-    title: "Pi Rust: Workflow runs",
+    title: messages.message("piRustWorkflowRuns"),
     icon: "Activity",
     keywords: ["pi", "workflow", "runs", "approve"],
     context: "global",
@@ -95,7 +103,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "workspace-workflows",
-    title: "Pi Rust: Workflows in this workspace",
+    title: messages.message("piRustWorkflowsInThisWorkspace"),
     icon: "Workflow",
     keywords: ["pi", "workflow", "run", "panel"],
     context: "workspace",
@@ -103,7 +111,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "workspace-manage",
-    title: "Pi Rust: Manage this workspace",
+    title: messages.message("piRustManageThisWorkspace"),
     icon: "FolderCog",
     keywords: ["pi", "project", "extensions", "settings", "sessions"],
     context: "workspace",
@@ -112,7 +120,7 @@ export default function contribute(client: PluginClientContext) {
 
   client.addSlashCommand({
     name: "workflow",
-    description: "Run, approve, or control Pi Rust workflows",
+    description: messages.message("runApproveOrControlPiRustWorkflows"),
     argumentHint: "[list | new | edit <name> | run <name> [key=value…] [--fg] [--worktree] | runs | status [id] | approve [id] [skip|stop] | stop|resume|skip <id>]",
     context: "agent",
     async onSubmit(context) {
@@ -190,7 +198,7 @@ export default function contribute(client: PluginClientContext) {
 
   client.addSlashCommand({
     name: "pi-ext",
-    description: "Install, remove, enable, disable, or update Pi Rust extensions",
+    description: messages.message("installRemoveEnableDisableOrUpdatePi"),
     argumentHint: "[install|remove|enable|disable|update <source> [-l]]",
     context: "workspace",
     async onSubmit(context) {

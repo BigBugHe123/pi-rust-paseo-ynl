@@ -19,7 +19,7 @@ export function isActive(status: RunStatus): boolean {
 }
 
 /** The labels the TUI uses: `cancelled` shows as `stopped`. */
-export function statusLabel(status: RunStatus, stale: boolean): string {
+export function statusLabel(status: RunStatus, stale: boolean) {
   if (stale) return "stale";
   return status === "cancelled" ? "stopped" : status;
 }

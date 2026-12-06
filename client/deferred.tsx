@@ -1,5 +1,6 @@
 // The `deferred` extension: its rules from every source, one-tap mode changes, new rules, a check
 // of which rule decides a name, its options, and its live status from `/deferred status`.
+import { usePiTranslation, type PiMessageKey } from "./messages";
 import type { RpcOutput } from "@getpaseo/plugin";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -40,7 +41,7 @@ import {
   type Tone,
 } from "./ui";
 
-const KIND_LABELS: Record<DeferredKind, string> = { tools: "Tools", skills: "Skills", context: "Context", sections: "Sections" };
+const KIND_LABELS: Record<DeferredKind, PiMessageKey> = { tools: "tools", skills: "skills", context: "context", sections: "sections" };
 const KIND_SINGULAR: Record<DeferredKind, string> = { tools: "tool", skills: "skill", context: "context", sections: "section" };
 const KIND_HINTS: Record<DeferredKind, string> = {
   tools: "read, mcp__github__*, mcp__*",
@@ -86,11 +87,12 @@ function ModeSwitch({ kind, value, onChange, disabled }: { kind: DeferredKind; v
 }
 
 export function DeferredManager({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const config = useRpcQuery(deferredConfigRpc, { cwd: cwd || undefined }, { staleTime: 10_000 });
   const data = config.data;
   return (
     <Stack gap={20}>
-      {config.isLoading ? <Spinner label="Reading the deferred rules" /> : null}
+      {config.isLoading ? <Spinner label={t("readingTheDeferredRules")} /> : null}
       {config.error ? <ErrorBox error={config.error} /> : null}
       {data ? (
         <>
@@ -107,6 +109,7 @@ export function DeferredManager({ cwd }: { cwd: string }) {
 type Config = RpcOutput<typeof deferredConfigRpc>;
 
 function Overview({ data, cwd }: { data: Config; cwd: string }) {
+  const { t } = usePiTranslation();
   const [auto, setAuto] = useState(data.auto === false ? "" : String(data.auto));
   const [maxResults, setMaxResults] = useState(String(data.maxResults));
   const [status, setStatus] = useState<string | null>(null);
@@ -124,10 +127,9 @@ function Overview({ data, cwd }: { data: Config; cwd: string }) {
     <Card style={{ gap: 12 }}>
       <Row justify="space-between" wrap gap={8}>
         <Stack gap={2} style={{ flexShrink: 1 }}>
-          <Txt weight="600">Deferred loading</Txt>
+          <Txt weight="600">{t("deferredLoading")}</Txt>
           <Txt size="sm" tone="muted">
-            Keeps tools, skills, context files, and prompt sections out of the system prompt until the model loads them with deferred_search.
-          </Txt>
+            {t("keepsToolsSkillsContextFilesAndPrompt")}</Txt>
         </Stack>
         <Button small variant="outline" icon="Activity" label="/deferred status" busy={run.isPending} onPress={() => run.mutate({ cwd: cwd || undefined, command: "deferred", args: "status" })} />
       </Row>
@@ -136,7 +138,7 @@ function Overview({ data, cwd }: { data: Config; cwd: string }) {
           <Badge key={kind} label={`${count} ${KIND_SINGULAR[kind]} rule${count === 1 ? "" : "s"}`} />
         ))}
         {data.repo ? <Badge label={`repo ${data.repo}`} icon="GitBranch" /> : null}
-        {cwd ? <Badge label={data.trusted ? "workspace trusted" : "workspace not trusted"} tone={data.trusted ? "success" : "warning"} /> : null}
+        {cwd ? <Badge label={data.trusted ? t("workspaceTrusted") : t("workspaceNotTrusted")} tone={data.trusted ? "success" : "warning"} /> : null}
       </Row>
       {data.warnings.map((warning) => (
         <Txt key={warning} size="xs" tone="warning">
@@ -145,13 +147,13 @@ function Overview({ data, cwd }: { data: Config; cwd: string }) {
       ))}
       <Row gap={10} wrap align="flex-end">
         <View style={{ width: 150 }}>
-          <Field label="auto (% of context)" value={auto} onChangeText={setAuto} placeholder="off" error={autoInvalid ? "0 to 100, or empty for off" : null} />
+          <Field label={t("autoOfContext")} value={auto} onChangeText={setAuto} placeholder={t("off2")} error={autoInvalid ? "0 to 100, or empty for off" : null} />
         </View>
         <View style={{ width: 150 }}>
           <Field label="maxResults" value={maxResults} onChangeText={setMaxResults} error={maxInvalid ? "1 to 50" : null} />
         </View>
         <Button
-          label="Save options"
+          label={t("saveOptions")}
           variant="primary"
           disabled={!dirty || autoInvalid || maxInvalid}
           busy={save.isPending}
@@ -159,15 +161,14 @@ function Overview({ data, cwd }: { data: Config; cwd: string }) {
         />
       </Row>
       <Txt size="xs" tone="muted">
-        Tools no rule matches become names when their schemas take more than auto percent of the context of the model. Options save to the global settings.
-      </Txt>
+        {t("toolsNoRuleMatchesBecomeNamesWhen")}</Txt>
       {status !== null ? (
         <Stack gap={6}>
           <Row justify="space-between">
             <Txt size="sm" weight="600">
               /deferred status
             </Txt>
-            <IconButton icon="X" label="Hide the status" onPress={() => setStatus(null)} />
+            <IconButton icon="X" label={t("hideTheStatus")} onPress={() => setStatus(null)} />
           </Row>
           <CodeBlock text={status} maxHeight={320} />
         </Stack>
@@ -177,23 +178,23 @@ function Overview({ data, cwd }: { data: Config; cwd: string }) {
 }
 
 function CheckName({ rules }: { rules: Rule[] }) {
+  const { t } = usePiTranslation();
   const [kind, setKind] = useState<DeferredKind>("tools");
   const [name, setName] = useState("");
   const rule = name.trim() ? decide(rules, kind, name.trim()) : null;
   const mode: DeferredMode = rule?.mode ?? "on";
   return (
-    <Section title="Check a name" description="Which rule decides a tool, skill, context file, or section; the last matching rule wins.">
+    <Section title={t("checkAName")} description={t("whichRuleDecidesAToolSkillContext")}>
       <Card style={{ gap: 10 }}>
-        <Chips options={DEFERRED_KINDS.map((k) => ({ label: KIND_LABELS[k], value: k }))} value={kind} onChange={setKind} />
-        <Field value={name} onChangeText={setName} placeholder={kind === "context" ? "/path/to/AGENTS.md" : kind === "tools" ? "mcp__github__create_issue" : "a name"} mono />
+        <Chips options={DEFERRED_KINDS.map((k) => ({ label: t(KIND_LABELS[k]), value: k }))} value={kind} onChange={setKind} />
+        <Field value={name} onChangeText={setName} placeholder={kind === "context" ? "/path/to/AGENTS.md" : kind === "tools" ? "mcp__github__create_issue" : t("aName")} mono />
         {name.trim() ? (
           <Row gap={8} wrap>
             <Badge label={mode} tone={MODE_TONES[mode]} />
-            <Txt size="sm">{rule ? `rule ${rule.pattern} (${scopeLabel(rule)}${rule.origin === "file" ? ", deferred.json" : ""})` : "No rule matches: pi loads it as usual."}</Txt>
+            <Txt size="sm">{rule ? `rule ${rule.pattern} (${scopeLabel(rule)}${rule.origin === "file" ? ", deferred.json" : ""})` : t("noRuleMatchesPiLoadsItAs")}</Txt>
             {!rule && kind === "tools" ? (
               <Txt size="xs" tone="muted">
-                An extension or MCP tool can still become names through auto.
-              </Txt>
+                {t("anExtensionOrMcpToolCanStill")}</Txt>
             ) : null}
           </Row>
         ) : null}
@@ -205,6 +206,7 @@ function CheckName({ rules }: { rules: Rule[] }) {
 const PAGE = 60;
 
 function Rules({ data, cwd }: { data: Config; cwd: string }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [kind, setKind] = useState<DeferredKind>("tools");
   const [filter, setFilter] = useState("");
@@ -215,22 +217,22 @@ function Rules({ data, cwd }: { data: Config; cwd: string }) {
   const rules = data.rules.filter((rule) => rule.kind === kind && (scope === "all" || rule.scope === scope) && (!words || rule.pattern.toLowerCase().includes(words)));
   // The rule that wins for a pattern is the last one in precedence order.
   const shown = useMemo(() => [...rules].reverse(), [rules]);
-  const tabs = DEFERRED_KINDS.map((k) => ({ id: k, label: KIND_LABELS[k], badge: data.rules.filter((rule) => rule.kind === k).length || undefined, badgeTone: "muted" as Tone }));
+  const tabs = DEFERRED_KINDS.map((k) => ({ id: k, label: t(KIND_LABELS[k]), badge: data.rules.filter((rule) => rule.kind === k).length || undefined, badgeTone: "muted" as Tone }));
   const change = (rule: Rule, mode: DeferredMode | null) =>
     set.mutate({ cwd: cwd || undefined, scope: rule.scope, repo: rule.repo ?? undefined, kind: rule.kind, pattern: rule.pattern, mode });
   return (
-    <Section title="Rules" description="Rules that win come first. Tap a mode to change a rule; new pi sessions use it, and running ones after /deferred reload.">
+    <Section title={t("rules")} description={t("rulesThatWinComeFirstTapA")}>
       <TabBar tabs={tabs} value={kind} onChange={(next) => { setKind(next); setLimit(PAGE); }} />
       <Row gap={10} wrap>
         <View style={{ flex: 1, minWidth: 200 }}>
-          <Field value={filter} onChangeText={setFilter} placeholder={`Filter ${KIND_LABELS[kind].toLowerCase()} patterns`} />
+          <Field value={filter} onChangeText={setFilter} placeholder={t("filterDeferredPatterns", { kind: t(KIND_LABELS[kind]).toLowerCase() })} />
         </View>
         <Chips
           options={[
-            { label: "All", value: "all" as const },
-            { label: "Global", value: "global" as const },
-            { label: "Workspace", value: "project" as const },
-            { label: "Repo", value: "repo" as const },
+            { label: t("all"), value: "all" as const },
+            { label: t("global"), value: "global" as const },
+            { label: t("workspace"), value: "project" as const },
+            { label: t("repo"), value: "repo" as const },
           ]}
           value={scope}
           onChange={setScope}
@@ -239,7 +241,7 @@ function Rules({ data, cwd }: { data: Config; cwd: string }) {
       {set.error ? <ErrorBox error={set.error} /> : null}
       {shown.length === 0 ? (
         <Card>
-          <Empty icon="Layers" title={`No ${KIND_LABELS[kind].toLowerCase()} rules${words || scope !== "all" ? " match" : ""}`} body="Everything without a rule loads as usual." />
+          <Empty icon="Layers" title={`No ${t(KIND_LABELS[kind]).toLowerCase()} rules${words || scope !== "all" ? " match" : ""}`} body={t("everythingWithoutARuleLoadsAsUsual")} />
         </Card>
       ) : (
         <Card padded={false} style={{ gap: 0 }}>
@@ -261,8 +263,8 @@ function Rules({ data, cwd }: { data: Config; cwd: string }) {
                     <Txt size="xs" tone="muted">
                       {scopeLabel(rule)}
                     </Txt>
-                    {rule.origin === "file" ? <Badge label="deferred.json · read-only" /> : null}
-                    {!rule.applies ? <Badge label="not active here" tone="warning" /> : null}
+                    {rule.origin === "file" ? <Badge label={t("deferredJsonReadOnly")} /> : null}
+                    {!rule.applies ? <Badge label={t("notActiveHere")} tone="warning" /> : null}
                   </Row>
                 </Stack>
                 <ModeSwitch kind={rule.kind} value={rule.mode} disabled={!editable || busy} onChange={(mode) => change(rule, mode)} />
@@ -282,6 +284,7 @@ function Rules({ data, cwd }: { data: Config; cwd: string }) {
 }
 
 function AddRule({ data, cwd }: { data: Config; cwd: string }) {
+  const { t } = usePiTranslation();
   const catalog = useRpcQuery(catalogRpc, { cwd: cwd || undefined }, { staleTime: 120_000 });
   const [kind, setKind] = useState<DeferredKind>("tools");
   const [pattern, setPattern] = useState("");
@@ -304,23 +307,23 @@ function AddRule({ data, cwd }: { data: Config; cwd: string }) {
             : ["mcp_servers"];
     return all.filter((item) => !words || item.toLowerCase().includes(words)).slice(0, 10);
   }, [catalog.data, kind, pattern]);
-  const scopes: { label: string; value: Scope }[] = [{ label: "Global", value: "global" }];
-  if (cwd) scopes.push({ label: "This workspace", value: "project" });
+  const scopes: { label: string; value: Scope }[] = [{ label: t("global"), value: "global" }];
+  if (cwd) scopes.push({ label: t("thisWorkspace"), value: "project" });
   if (data.repo) scopes.push({ label: `Repo ${data.repo}`, value: "repo" });
   const valid = pattern.trim().length > 0 && !/\s/.test(pattern.trim()) && (mode !== "user" || kind === "skills");
   return (
-    <Section title="Add a rule">
+    <Section title={t("addARule")}>
       <Card style={{ gap: 12 }}>
         <Chips
-          label="Kind"
-          options={DEFERRED_KINDS.map((k) => ({ label: KIND_LABELS[k], value: k }))}
+          label={t("kind")}
+          options={DEFERRED_KINDS.map((k) => ({ label: t(KIND_LABELS[k]), value: k }))}
           value={kind}
           onChange={(next) => {
             setKind(next);
             if (next !== "skills" && mode === "user") setMode("names");
           }}
         />
-        <Field label="Pattern" value={pattern} onChangeText={setPattern} placeholder={KIND_HINTS[kind]} mono hint="* matches any run of characters and ? one character." />
+        <Field label={t("pattern")} value={pattern} onChangeText={setPattern} placeholder={KIND_HINTS[kind]} mono hint={t("matchesAnyRunOfCharactersAndOne")} />
         {suggestions.length ? (
           <Row gap={6} wrap>
             {suggestions.map((item) => (
@@ -330,8 +333,7 @@ function AddRule({ data, cwd }: { data: Config; cwd: string }) {
         ) : null}
         <Stack gap={6}>
           <Txt size="sm" weight="500">
-            Mode
-          </Txt>
+            {t("mode")}</Txt>
           <Row gap={10} wrap>
             <ModeSwitch kind={kind} value={mode} onChange={setMode} />
             <Txt size="xs" tone="muted" style={{ flexShrink: 1 }}>
@@ -339,12 +341,12 @@ function AddRule({ data, cwd }: { data: Config; cwd: string }) {
             </Txt>
           </Row>
         </Stack>
-        <Chips label="Save to" options={scopes} value={scope} onChange={setScope} />
+        <Chips label={t("saveTo")} options={scopes} value={scope} onChange={setScope} />
         {scope === "project" ? (
           <Notice tone={data.trusted ? "muted" : "warning"}>
             {data.trusted
-              ? "Saves to this workspace's .pi/settings.json. pi reads it only while it trusts the workspace."
-              : "pi does not trust this workspace, so it ignores rules in its .pi/settings.json. Trust it in pi first."}
+              ? t("savesToThisWorkspaceSPiSettings")
+              : t("piDoesNotTrustThisWorkspaceSo")}
           </Notice>
         ) : scope === "repo" ? (
           <Notice tone="muted">{`Saves to the global settings under repos.${data.repo}; it applies in every checkout of that repository, worktrees included.`}</Notice>
@@ -352,7 +354,7 @@ function AddRule({ data, cwd }: { data: Config; cwd: string }) {
         {add.error ? <ErrorBox error={add.error} /> : null}
         <Row justify="flex-end">
           <Button
-            label="Add rule"
+            label={t("addRule")}
             variant="primary"
             icon="Plus"
             disabled={!valid || (scope === "project" && !data.trusted)}

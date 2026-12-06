@@ -1,26 +1,44 @@
 // Plugin settings: where pi lives, and how runs and agent tools behave.
+import { usePiTranslation, type PiMessageKey } from "./messages";
+import type { RpcOutput } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useSettings } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import {
+  FlatList,
+  Icon,
   SettingsAction,
   SettingsCard,
   SettingsInput,
+  SettingsRow,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
-import { AGENT_TOOL_MODES, pluginSettings, type PluginSettingsValues } from "../shared/contracts";
+import { Pressable, Text, View } from "react-native";
+import { chatToolDefaultsRpc } from "../shared/chat-policy";
+import { AGENT_TOOL_MODES, defaultToolsReadRpc, defaultToolsWriteRpc, modelsRpc, PI_PERMISSION_MODES, pluginSettings, syncPiProviderRpc, type PiBasicTool, type PiPermissionMode, type PluginSettingsValues } from "../shared/contracts";
+import { useRpcMutation, useRpcQuery } from "./queries";
+import { Button, ErrorBox, Field, Row, Spinner, Txt, UiModal, UiProvider, useUi } from "./ui";
 
-const TOOL_LABELS: Record<(typeof AGENT_TOOL_MODES)[number], string> = {
-  all: "Every agent",
-  "non-pi": "Every agent except pi agents (they have the workflow tool)",
-  off: "No agent",
+const TOOL_LABELS: Record<(typeof AGENT_TOOL_MODES)[number], PiMessageKey> = {
+  all: "everyAgent",
+  "non-pi": "everyAgentExceptPiAgentsTheyHave",
+  off: "noAgent",
 };
 
-export function SettingsScreen({ theme }: PluginSurfaceProps) {
+const PERMISSION_LABELS: Record<PiPermissionMode, PiMessageKey> = {
+  auto: "piApprovalAuto",
+  ask: "piApprovalAsk",
+  bypass: "piApprovalBypass",
+};
+
+export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
+  const { t } = usePiTranslation();
   const settings = useSettings(pluginSettings);
+  const syncPiProvider = useRpc(syncPiProviderRpc);
+  const [syncing, setSyncing] = useState(false);
+  const [syncFailure, setSyncFailure] = useState<{ previousPiPath: string; message: string } | null>(null);
   const [draft, setDraft] = useState<PluginSettingsValues | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
   useEffect(() => {
@@ -30,13 +48,13 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     }
   }, [settings.status, settings.status === "ready" ? settings.revision : null]);
   if (settings.status === "loading" || !draft) {
-    return <Text style={{ color: theme.colors.foregroundMuted }}>Loading…</Text>;
+    return <Text style={{ color: theme.colors.foregroundMuted }}>{t("loading")}</Text>;
   }
   if (settings.status === "error" || settings.status === "invalid") {
     return (
-      <SettingsSection title="Settings">
+      <SettingsSection title={t("settings")}>
         <SettingsCard>
-          <SettingsAction label="The stored settings cannot be read" hint={settings.error} actionLabel="Reset" onPress={() => void settings.reset()} />
+          <SettingsAction label={t("theStoredSettingsCannotBeRead")} hint={settings.error} actionLabel={t("reset")} onPress={() => void settings.reset()} />
         </SettingsCard>
       </SettingsSection>
     );
@@ -47,43 +65,247 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
   };
   const saveText = (key: "piPath" | "agentDir" | "runnerPath") => (text: string) => setDraft({ ...draft, [key]: text });
   const textDirty = draft.piPath !== settings.values.piPath || draft.agentDir !== settings.values.agentDir || draft.runnerPath !== settings.values.runnerPath;
+  const savePaths = async () => {
+    const previousPiPath = syncFailure?.previousPiPath ?? settings.values.piPath;
+    setSyncing(true);
+    try {
+      if (textDirty && !(await settings.save(draft, settings.revision))) return;
+      if (draft.piPath.trim() || previousPiPath.trim()) {
+        await syncPiProvider({ piPath: draft.piPath, previousPiPath });
+      }
+      setSyncFailure(null);
+    } catch (error) {
+      setSyncFailure({ previousPiPath, message: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setSyncing(false);
+    }
+  };
   return (
     <>
       <SettingsSection title="pi">
         <SettingsCard>
-          <SettingsInput label="pi binary" hint="Empty: $PI_BIN, then pi on the daemon's PATH, ~/.local/bin, or ~/.cargo/bin." initialValue={draft.piPath} placeholder="/home/me/.local/bin/pi" onChangeText={saveText("piPath")} />
-          <SettingsInput label="Agent directory" hint="Empty: $PI_CODING_AGENT_DIR, then ~/.pi/agent." initialValue={draft.agentDir} placeholder="~/.pi/agent" onChangeText={saveText("agentDir")} />
-          <SettingsInput label="Workflow runner" hint="Empty: the pi-rust-ext binary of the installed workflows extension." initialValue={draft.runnerPath} placeholder="/path/to/pi-rust-ext" onChangeText={saveText("runnerPath")} />
-          <SettingsAction label="Paths" hint={settings.saveError ?? undefined} actionLabel={settings.saving ? "Saving…" : "Save paths"} disabled={!textDirty || settings.saving} onPress={() => save(draft)} />
+          <SettingsInput label={t("piBinary")} hint={t("saveAnExecutablePathToUseIt")} initialValue={draft.piPath} placeholder="/home/me/.local/bin/pi" onChangeText={saveText("piPath")} />
+          <SettingsInput label={t("agentDirectory")} hint={t("emptyPiCodingAgentDirThenPi")} initialValue={draft.agentDir} placeholder="~/.pi/agent" onChangeText={saveText("agentDir")} />
+          <SettingsInput label={t("workflowRunner")} hint={t("emptyThePiRustExtBinaryOf")} initialValue={draft.runnerPath} placeholder="/path/to/pi-rust-ext" onChangeText={saveText("runnerPath")} />
+          <SettingsAction label={t("paths")} hint={settings.saveError ?? syncFailure?.message} actionLabel={settings.saving || syncing ? t("saving") : t("savePaths")} disabled={(!textDirty && !draft.piPath.trim() && !syncFailure) || settings.saving || syncing} onPress={() => void savePaths()} />
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Workflow runs">
+      <UiProvider theme={theme} compact={layout.compact}>
+        <SessionDefaultsSettings />
+      </UiProvider>
+      <SettingsSection title={t("workflowRuns")}>
         <SettingsCard>
           <SettingsSwitch
-            label="Run in the background by default"
-            hint="Background runs keep going when the plugin stops. Foreground runs belong to the plugin and stop as interrupted when it stops; they can resume."
+            label={t("runInTheBackgroundByDefault")}
+            hint={t("backgroundRunsKeepGoingWhenThePlugin")}
             value={draft.defaultBackground}
             onValueChange={(value) => save({ ...draft, defaultBackground: value })}
           />
           <SettingsSwitch
-            label="Report run ends to the agent that started the run"
-            hint="When a Paseo agent starts a run with the pi_workflows tool, it gets the step reports as a message when the run ends, as pi does."
+            label={t("reportRunEndsToTheAgentThat")}
+            hint={t("whenAPaseoAgentStartsARun")}
             value={draft.reportToAgent}
             onValueChange={(value) => save({ ...draft, reportToAgent: value })}
           />
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Agent tools">
+      <SettingsSection title={t("agentTools")}>
         <SettingsCard>
           <SettingsSelect
-            label="Agents with the pi_workflows and pi_extensions tools"
-            hint="Changes apply when an agent session opens next."
+            label={t("agentsWithThePiWorkflowsAndPi")}
+            hint={t("changesApplyWhenAnAgentSessionOpens")}
             value={draft.agentTools}
-            options={AGENT_TOOL_MODES.map((mode) => ({ label: TOOL_LABELS[mode], value: mode }))}
+            options={AGENT_TOOL_MODES.map((mode) => ({ label: t(TOOL_LABELS[mode]), value: mode }))}
             onValueChange={(value) => save({ ...draft, agentTools: value })}
           />
         </SettingsCard>
       </SettingsSection>
+    </>
+  );
+}
+
+export function SessionDefaultsSettings() {
+  const { t } = usePiTranslation();
+  const query = useRpcQuery(defaultToolsReadRpc, {});
+  return (
+    <SettingsSection title={t("piSessionDefaults")} testID="pi-default-tools-settings">
+      <SettingsCard>
+        {query.isError ? (
+          <SettingsAction
+            label={t("piSessionDefaults")}
+            error={query.error.message}
+            actionLabel={t("retryDefaultTools")}
+            onPress={() => void query.refetch()}
+          />
+        ) : query.data ? (
+          <DefaultToolsFields
+            key={JSON.stringify(query.data)}
+            defaults={query.data}
+            refreshing={query.isFetching}
+          />
+        ) : (
+          <SettingsRow label={t("loading")} />
+        )}
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+type DefaultModel = RpcOutput<typeof defaultToolsReadRpc>["model"];
+
+function DefaultModelSetting({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: DefaultModel;
+  onChange: (model: DefaultModel) => void;
+  disabled: boolean;
+}) {
+  const { t } = usePiTranslation();
+  const { theme } = useUi();
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const models = useRpcQuery(modelsRpc, {}, { staleTime: 5 * 60_000, enabled: open });
+  const title = t("defaultModel");
+  const automatic = t("piChooseDefaultModelAutomatically");
+  const choices = new Map<string, { label: string; model: DefaultModel }>([
+    ["automatic", { label: automatic, model: null }],
+  ]);
+  for (const model of [value, ...(models.data?.models ?? [])]) {
+    if (!model) continue;
+    const { provider, id } = model;
+    const label = provider ? `${provider}/${id}` : id;
+    choices.set(JSON.stringify([provider, id]), { label, model: { provider, id } });
+  }
+  const selectedKey = value ? JSON.stringify([value.provider, value.id]) : "automatic";
+  const selectedLabel = choices.get(selectedKey)?.label ?? automatic;
+  const query = filter.trim().toLowerCase();
+  const options = [...choices].filter(([, { label }]) => label.toLowerCase().includes(query));
+  const error = models.error?.message ?? models.data?.error;
+  const close = () => {
+    setOpen(false);
+    setFilter("");
+  };
+  return (
+    <>
+      <SettingsRow label={title} testID="pi-session-default-model">
+        <Button
+          label={selectedLabel}
+          accessibilityLabel={`${title} · ${selectedLabel}`}
+          variant="outline"
+          icon="ChevronsUpDown"
+          disabled={disabled}
+          onPress={() => setOpen(true)}
+        />
+      </SettingsRow>
+      <UiModal title={title} open={open} onClose={close} scrollable={false}>
+        {open ? <Field value={filter} onChangeText={setFilter} placeholder={t("searchModels")} autoFocus /> : null}
+        {models.isLoading ? <Spinner /> : null}
+        {error ? <ErrorBox error={error} /> : null}
+        <FlatList
+          data={options}
+          keyExtractor={([key]) => key}
+          style={{ flex: 1, minHeight: 0 }}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={!models.isLoading && !error ? <Txt tone="muted">{t("noModelsMatch")}</Txt> : null}
+          renderItem={({ item: [key, { label, model }] }) => {
+            const checked = key === selectedKey;
+            return (
+              <Pressable
+                accessibilityRole="radio"
+                aria-checked={checked}
+                onPress={() => {
+                  onChange(model);
+                  close();
+                }}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: 10,
+                  borderRadius: 8,
+                  backgroundColor: checked || hovered || pressed ? theme.colors.surface2 : "transparent",
+                })}
+              >
+                <Txt style={{ flex: 1 }}>{label}</Txt>
+                {checked ? <Icon name="Check" size={16} color={theme.colors.accent} /> : null}
+              </Pressable>
+            );
+          }}
+        />
+      </UiModal>
+    </>
+  );
+}
+
+function DefaultToolsFields({
+  defaults,
+  refreshing,
+}: {
+  defaults: RpcOutput<typeof defaultToolsReadRpc>;
+  refreshing: boolean;
+}) {
+  const { t } = usePiTranslation();
+  const [selected, setSelected] = useState<ReadonlySet<PiBasicTool>>(() => new Set(defaults.selected));
+  const [permissionMode, setPermissionMode] = useState(defaults.permissionMode);
+  const [model, setModel] = useState(defaults.model);
+  const save = useRpcMutation(defaultToolsWriteRpc, {
+    invalidates: [defaultToolsReadRpc.name, chatToolDefaultsRpc.name, "pi.settings.read", "pi.overview"],
+    success: ({ refreshError }) => refreshError ? t("piDefaultsSavedWithRefreshError", { error: refreshError }) : t("piSessionDefaultsSaved"),
+  });
+
+  const toolsChanged = selected.size !== defaults.selected.length || defaults.selected.some((tool) => !selected.has(tool));
+  const modelChanged = model?.provider !== defaults.model?.provider || model?.id !== defaults.model?.id;
+  const permissionChanged = permissionMode !== defaults.permissionMode;
+  const dirty = !defaults.configured || toolsChanged || modelChanged || permissionChanged;
+  return (
+    <>
+      <SettingsRow label={t("piDefaultToolsFile")} hint={t("piDefaultToolsHint", { path: defaults.path })} />
+      <DefaultModelSetting value={model} onChange={setModel} disabled={save.isPending} />
+      <SettingsSelect<PiPermissionMode>
+        label={t("piDefaultPermission")}
+        hint={t("piDefaultPermissionHint")}
+        value={permissionMode}
+        options={PI_PERMISSION_MODES.map((value) => ({ label: t(PERMISSION_LABELS[value]), value }))}
+        onValueChange={setPermissionMode}
+        disabled={save.isPending}
+        testID="pi-session-default-permission"
+      />
+      <SettingsRow label={t("piDefaultTools")} />
+      {defaults.available.map((tool) => (
+        <SettingsSwitch
+          key={tool}
+          testID={`pi-default-tool-${tool}`}
+          label={tool}
+          value={selected.has(tool)}
+          disabled={save.isPending}
+          onValueChange={(enabled) => setSelected((current) => {
+            const next = new Set(current);
+            if (enabled) next.add(tool);
+            else next.delete(tool);
+            return next;
+          })}
+        />
+      ))}
+      <View testID="pi-default-tools-save" style={{ padding: 16 }}>
+        <Row justify="flex-end">
+          {save.error ? <Txt tone="danger" style={{ flex: 1 }}>{save.error.message}</Txt> : null}
+          <Button
+            label={save.isPending ? t("saving") : t("save")}
+            variant="outline"
+            disabled={!dirty || save.isPending || refreshing}
+            onPress={() => save.mutate({
+              path: defaults.path,
+              selected: toolsChanged || !defaults.configured && !modelChanged && !permissionChanged
+                ? defaults.available.filter((tool) => selected.has(tool))
+                : undefined,
+              model: modelChanged ? model : undefined,
+              permissionMode: permissionChanged ? permissionMode : undefined,
+            })}
+          />
+        </Row>
+      </View>
     </>
   );
 }

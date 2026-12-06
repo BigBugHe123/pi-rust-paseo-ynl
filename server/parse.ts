@@ -20,10 +20,15 @@ export function parseExtensionList(text: string): ExtensionInfo[] {
   return out;
 }
 
-/** `native:@scope/pkg/name` → `name`; `builtin:mcp` → `mcp`; a path → its file stem. */
+/** Derive the extension name from Pi's reference while keeping the reference for lookups. */
 export function extensionName(reference: string): string {
   const withoutKind = reference.replace(/^(native|builtin|npm|git):/, "");
   const last = withoutKind.split(/[\\/]/).filter(Boolean).pop() ?? withoutKind;
+  if (/\.(dylib|so|dll)$/i.test(last)) {
+    const stem = last.replace(/\.(dylib|so|dll)$/i, "");
+    const native = /^(?:lib)?pi_ext_(.+)$/.exec(stem);
+    return native ? native[1].replace(/_/g, "-") : stem;
+  }
   return last.replace(/\.(ts|js|mjs|cjs)$/, "");
 }
 

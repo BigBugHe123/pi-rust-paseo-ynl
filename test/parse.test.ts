@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseExtensionList, parseInfo, parseModels, parsePackageList, parseSearch } from "../server/parse";
+import { extensionName, parseExtensionList, parseInfo, parseModels, parsePackageList, parseSearch } from "../server/parse";
 import { stripAnsi } from "../server/pi";
 import { parseExtensionCommand, parseWorkflowCommand, tokenize } from "../shared/slash";
 import { statsRowName } from "../shared/stats";
@@ -20,6 +20,16 @@ test("pi extensions list", () => {
     { reference: "/home/me/.pi/agent/extensions/my-ext.ts", name: "my-ext", enabled: true, source: "auto", builtin: false },
   ]);
   assert.deepEqual(parseExtensionList("Extensions ([x] enabled, [ ] disabled):\nNo extensions found."), []);
+});
+
+test("native library names match extension config names", () => {
+  const reference = "/Users/me/.pi/agent/extensions/todo/libpi_ext_todo.dylib";
+  assert.deepEqual(parseExtensionList(`[x] ${reference}  (auto)`), [
+    { reference, name: "todo", enabled: true, source: "auto", builtin: false },
+  ]);
+  assert.equal(extensionName("libpi_ext_background_tasks.so"), "background-tasks");
+  assert.equal(extensionName("C:\\extensions\\pi_ext_background_tasks.dll"), "background-tasks");
+  assert.equal(extensionName("custom_extension.dylib"), "custom_extension");
 });
 
 test("pi list", () => {

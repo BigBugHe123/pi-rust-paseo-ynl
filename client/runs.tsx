@@ -1,4 +1,5 @@
 // The list of workflow runs, grouped by what needs attention, and helpers the run view and card share.
+import { usePiTranslation } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -39,6 +40,7 @@ export function useRunControl() {
 
 /** A tinted pill with a status dot that pulses while the run works. */
 export function RunStatusBadge({ status, stale, large, approval }: { status: RunStatus; stale: boolean; large?: boolean; approval?: boolean }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const waitsForYou = Boolean(approval) && isActive(status) && !stale;
   const tone: Tone = waitsForYou ? "warning" : runTone(status, stale);
@@ -60,7 +62,7 @@ export function RunStatusBadge({ status, stale, large, approval }: { status: Run
     >
       <StatusDot tone={tone === "accent" ? "success" : tone} pulse={status === "running" && !stale && !waitsForYou} size={6} />
       <Txt size={large ? "sm" : "xs"} weight="600" style={{ color }}>
-        {waitsForYou ? "needs approval" : statusLabel(status, stale)}
+        {waitsForYou ? t("needsApproval") : t(statusLabel(status, stale))}
       </Txt>
     </View>
   );
@@ -80,14 +82,15 @@ export function waitLeft(waitUntilMs: number | null, now: number): string | null
 
 /** Approve, skip, or stop at the task that waits for approval. */
 export function ApprovalButtons({ id, small }: { id: string; small?: boolean }) {
+  const { t } = usePiTranslation();
   const control = useRunControl();
   const answer = (decision: Decision) => control.mutate({ id, action: "approve", decision });
   const pending = control.isPending ? control.variables?.decision : undefined;
   return (
     <Row gap={6} wrap>
-      <Button small={small} variant="primary" icon="Check" label="Approve" busy={pending === "run"} disabled={control.isPending} onPress={() => answer("run")} />
-      <Button small={small} variant="outline" icon="SkipForward" label="Skip task" busy={pending === "skip"} disabled={control.isPending} onPress={() => answer("skip")} />
-      <Button small={small} variant="danger" icon="Square" label="Stop run" busy={pending === "stop"} disabled={control.isPending} onPress={() => answer("stop")} />
+      <Button small={small} variant="primary" icon="Check" label={t("approve")} busy={pending === "run"} disabled={control.isPending} onPress={() => answer("run")} />
+      <Button small={small} variant="outline" icon="SkipForward" label={t("skipTask")} busy={pending === "skip"} disabled={control.isPending} onPress={() => answer("skip")} />
+      <Button small={small} variant="danger" icon="Square" label={t("stopRun")} busy={pending === "stop"} disabled={control.isPending} onPress={() => answer("stop")} />
     </Row>
   );
 }
@@ -160,6 +163,7 @@ export function RunsList({
   /** With `cwd`: let the user switch between this workspace's runs and every run. */
   scopeToggle?: boolean;
 }) {
+  const { t } = usePiTranslation();
   const [filter, setFilter] = useState<Filter>("all");
   const [scope, setScope] = useState<"here" | "all">("here");
   const [anyActive, setAnyActive] = useState(false);
@@ -198,8 +202,8 @@ export function RunsList({
       {cwd && scopeToggle ? (
         <Chips
           options={[
-            { label: "This workspace", value: "here" as const },
-            { label: "All workspaces", value: "all" as const },
+            { label: t("thisWorkspace"), value: "here" as const },
+            { label: t("allWorkspaces"), value: "all" as const },
           ]}
           value={scope}
           onChange={setScope}
@@ -212,11 +216,11 @@ export function RunsList({
     return (
       <Stack gap={12}>
         {header}
-        <Spinner label="Loading runs" />
+        <Spinner label={t("loadingRuns")} />
       </Stack>
     );
   }
-  if (query.isError) return <ErrorBox title="Cannot read the runs" error={query.error} />;
+  if (query.isError) return <ErrorBox title={t("cannotReadTheRuns")} error={query.error} />;
 
   if (visible.length === 0) {
     return (
@@ -225,11 +229,11 @@ export function RunsList({
         {all.length === 0 ? (
           <Empty
             icon="Workflow"
-            title={queryCwd ? "No runs in this workspace" : "No runs yet"}
-            body="Runs appear here when you start a workflow from the Workflows tab, from pi's /workflows, or when an agent runs one with its workflow tool."
+            title={queryCwd ? t("noRunsInThisWorkspace") : t("noRunsYet")}
+            body={t("runsAppearHereWhenYouStartA")}
           />
         ) : (
-          <Empty icon="ListFilter" title="No runs match this filter" />
+          <Empty icon="ListFilter" title={t("noRunsMatchThisFilter")} />
         )}
       </Stack>
     );
@@ -244,7 +248,7 @@ export function RunsList({
     <Stack gap={18}>
       {header}
       {attention.length ? (
-        <Group title="Needs you" count={attention.length} tone="warning">
+        <Group title={t("needsYou")} count={attention.length} tone="warning">
           <Stack gap={8}>
             {attention.map((run) => (
               <ApprovalCard key={run.id} run={run} onOpen={onOpen} />
@@ -253,12 +257,12 @@ export function RunsList({
         </Group>
       ) : null}
       {active.length || activeOnly.length ? (
-        <Group title="Active" count={active.length + activeOnly.length}>
+        <Group title={t("active")} count={active.length + activeOnly.length}>
           <RowList runs={[...activeOnly, ...active]} now={now} onOpen={onOpen} />
         </Group>
       ) : null}
       {finished.length ? (
-        <Group title="Finished" count={finished.length}>
+        <Group title={t("finished")} count={finished.length}>
           <RowList runs={finished} now={now} onOpen={onOpen} />
         </Group>
       ) : null}
@@ -308,9 +312,10 @@ function nowLine(run: RunSummary, now: number): { text: string; tone: Tone; puls
 }
 
 function RunRow({ run, now, onOpen, first }: { run: RunSummary; now: number; onOpen: (id: string) => void; first: boolean }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const line = nowLine(run, now);
-  const meta = [elapsedLabel(run.startedMs, run.endedMs, now), costLabel(run.cost), relativeTime(run.startedMs)].filter(Boolean).join(" · ");
+  const meta = [elapsedLabel(run.startedMs, run.endedMs, now), costLabel(run.cost), relativeTime(run.startedMs, t)].filter(Boolean).join(" · ");
   const progress = (
     <Row gap={8} style={{ width: compact ? undefined : 150 }}>
       <View style={{ flex: 1 }}>
@@ -324,7 +329,7 @@ function RunRow({ run, now, onOpen, first }: { run: RunSummary; now: number; onO
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open run ${run.id} of ${run.workflow}, ${statusLabel(run.status, run.stale)}`}
+      accessibilityLabel={t("openRunDetails", { id: run.id, workflow: run.workflow, status: t(statusLabel(run.status, run.stale)) })}
       onPress={() => onOpen(run.id)}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
         flexDirection: "row",
@@ -346,7 +351,7 @@ function RunRow({ run, now, onOpen, first }: { run: RunSummary; now: number; onO
               {run.workflow || run.id}
             </Txt>
             <Txt size="sm" tone={runTone(run.status, run.stale) === "accent" ? "muted" : runTone(run.status, run.stale)}>
-              {statusLabel(run.status, run.stale)}
+              {t(statusLabel(run.status, run.stale))}
             </Txt>
           </Row>
           {compact ? null : (
@@ -383,6 +388,7 @@ function RunRow({ run, now, onOpen, first }: { run: RunSummary; now: number; onO
 }
 
 function ApprovalCard({ run, onOpen }: { run: RunSummary; onOpen: (id: string) => void }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const warning = theme.colors.statusWarning;
   return (
@@ -394,13 +400,12 @@ function ApprovalCard({ run, onOpen }: { run: RunSummary; onOpen: (id: string) =
         <Stack gap={3} style={{ flex: 1, minWidth: 0 }}>
           <Row gap={6} justify="space-between" align="flex-start">
             <Txt weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
-              {`${run.workflow} waits for your approval`}
+              {t("workflowAwaitsApproval", { workflow: run.workflow })}
             </Txt>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Open run ${run.id}`} hitSlop={6} onPress={() => onOpen(run.id)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("openRunById", { id: run.id })} hitSlop={6} onPress={() => onOpen(run.id)}>
               <Row gap={4}>
                 <Txt size="sm" tone="muted">
-                  Open
-                </Txt>
+                  {t("open")}</Txt>
                 <Icon name="ChevronRight" size={14} color={theme.colors.foregroundMuted} />
               </Row>
             </Pressable>
@@ -411,7 +416,7 @@ function ApprovalCard({ run, onOpen }: { run: RunSummary; onOpen: (id: string) =
           <Row gap={10} wrap>
             <WorkspaceChip dir={run.cwd} open={false} />
             <Txt size="xs" tone="muted">
-              {[`step ${(run.approval?.step ?? 0) + 1} of ${run.stepCount}`, `asked ${relativeTime(run.approval?.askedMs)}`].join(" · ")}
+              {[t("stepOf", { current: (run.approval?.step ?? 0) + 1, total: run.stepCount }), t("askedAgo", { time: relativeTime(run.approval?.askedMs, t) })].join(" · ")}
             </Txt>
           </Row>
         </Stack>

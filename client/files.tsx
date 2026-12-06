@@ -1,5 +1,6 @@
 // A text file pi reads (a system prompt, a context file, a skill, a prompt template) as a card that
 // opens into an editor. The server checks that the path is one pi reads before it writes.
+import { usePiTranslation } from "./messages";
 import { useEffect, useState, type ReactNode } from "react";
 import { fileDeleteRpc, fileWriteRpc, type ResourceFile } from "../shared/resources";
 import { useRpcMutation } from "./queries";
@@ -36,6 +37,7 @@ export function FileCard({
   minHeight?: number;
   children?: ReactNode;
 }) {
+  const { t } = usePiTranslation();
   const [open, setOpen] = useState(initiallyOpen);
   const [text, setText] = useState(file.exists ? file.text : (template ?? ""));
   const [confirm, setConfirm] = useState(false);
@@ -58,7 +60,7 @@ export function FileCard({
             <Txt size="sm" weight="600">
               {title}
             </Txt>
-            {file.exists ? null : <Badge label="no file" />}
+            {file.exists ? null : <Badge label={t("noFile")} />}
             {badges}
           </Row>
           <Txt size="xs" tone="muted" mono numberOfLines={1}>
@@ -71,7 +73,7 @@ export function FileCard({
           ) : null}
         </Stack>
         {file.editable || file.exists ? (
-          <Button small variant="outline" label={open ? "Close" : file.exists ? (file.editable ? "Edit" : "View") : createLabel} onPress={() => setOpen(!open)} />
+          <Button small variant="outline" label={open ? t("close") : file.exists ? (file.editable ? t("edit") : t("view")) : createLabel} onPress={() => setOpen(!open)} />
         ) : null}
       </Row>
       {children}
@@ -82,10 +84,10 @@ export function FileCard({
           {write.error ? <ErrorBox error={write.error} /> : null}
           {file.editable ? (
             <Row justify="space-between" gap={8} wrap>
-              {deletable && file.exists ? <Button small variant="ghost" icon="Trash2" label="Delete" onPress={() => setConfirm(true)} /> : <Txt size="xs" tone="muted"> </Txt>}
+              {deletable && file.exists ? <Button small variant="ghost" icon="Trash2" label={t("delete")} onPress={() => setConfirm(true)} /> : <Txt size="xs" tone="muted"> </Txt>}
               <Row gap={8}>
-                <Button label="Revert" variant="ghost" disabled={!changed} onPress={() => setText(file.exists ? file.text : (template ?? ""))} />
-                <Button label={file.exists ? "Save" : createLabel} variant="primary" disabled={!changed} busy={write.isPending} onPress={() => write.mutate({ cwd: cwd || undefined, path: file.path, text })} />
+                <Button label={t("revert")} variant="ghost" disabled={!changed} onPress={() => setText(file.exists ? file.text : (template ?? ""))} />
+                <Button label={file.exists ? t("save") : createLabel} variant="primary" disabled={!changed} busy={write.isPending} onPress={() => write.mutate({ cwd: cwd || undefined, path: file.path, text })} />
               </Row>
             </Row>
           ) : null}
@@ -93,9 +95,9 @@ export function FileCard({
       ) : null}
       <ConfirmModal
         open={confirm}
-        title={`Delete ${title}?`}
-        body={`This deletes ${file.path}. pi stops reading it in new sessions.`}
-        confirmLabel="Delete"
+        title={t("deleteFileNamed", { name: title })}
+        body={t("deleteFileBody", { path: file.path })}
+        confirmLabel={t("delete")}
         danger
         busy={remove.isPending}
         onConfirm={() => remove.mutate({ cwd: cwd || undefined, path: file.path })}

@@ -1,5 +1,6 @@
 // Shared React Native primitives on Paseo's type, spacing, and radius scale. Every color comes
 // from the host theme; status colors appear as a 16% tint behind text of the same hue.
+import { usePiTranslation, type PiTranslate } from "./messages";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -849,18 +850,20 @@ export function UiModal({
   open,
   onClose,
   contentContainerStyle,
+  scrollable,
   children,
 }: {
   title: string;
   open: boolean;
   onClose: () => void;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  scrollable?: boolean;
   children: ReactNode;
 }) {
   const ui = useUi();
   return (
     <Modal title={title} open={open} onOpenChange={(next) => !next && onClose()}>
-      <Modal.Content contentContainerStyle={contentContainerStyle}>
+      <Modal.Content contentContainerStyle={contentContainerStyle} scrollable={scrollable}>
         <UiProvider theme={ui.theme} compact={ui.windowCompact ?? ui.compact} navigation={ui.navigation}>
           {children}
         </UiProvider>
@@ -888,11 +891,12 @@ export function ConfirmModal({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const { t } = usePiTranslation();
   return (
     <UiModal title={title} open={open} onClose={onClose}>
       <Txt size="sm">{body}</Txt>
       <Row justify="flex-end">
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
+        <Button label={t("cancel")} variant="ghost" onPress={onClose} />
         <Button label={confirmLabel} variant={danger ? "danger" : "primary"} busy={busy} onPress={onConfirm} />
       </Row>
     </UiModal>
@@ -903,15 +907,15 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function relativeTime(ms: number | null | undefined): string {
+export function relativeTime(ms: number | null | undefined, t: PiTranslate): string {
   if (!ms) return "";
   const seconds = Math.round((Date.now() - ms) / 1000);
-  if (seconds < 60) return seconds <= 5 ? "just now" : `${seconds}s ago`;
+  if (seconds < 60) return seconds <= 5 ? t("justNow") : t("secondsAgo", { count: seconds });
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return t("minutesAgo", { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+  if (hours < 48) return t("hoursAgo", { count: hours });
+  return t("daysAgo", { count: Math.round(hours / 24) });
 }
 
 /** The last two path segments, for narrow rows. */

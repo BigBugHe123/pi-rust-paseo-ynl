@@ -1,5 +1,6 @@
 // The workflow editor: every field of the workflow format, the steps as a pipeline beside the
 // selected step (stacked on compact layouts), a JSON mode, live validation, and model-written drafts.
+import { usePiTranslation } from "./messages";
 import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -170,6 +171,7 @@ function Pill({ label, onRemove, onPress, active }: { label: string; onRemove?: 
 
 /** A text field whose value is a number or unset; it keeps the typed text while it is invalid. */
 function NumberField({ label, value, onChange, integer, hint, placeholder }: { label: string; value: number | undefined; onChange: (value: number | undefined) => void; integer?: boolean; hint?: string; placeholder?: string }) {
+  const { t } = usePiTranslation();
   const [text, setText] = useState(value === undefined ? "" : String(value));
   const parse = (input: string): number | undefined | null => {
     const trimmed = input.trim();
@@ -188,7 +190,7 @@ function NumberField({ label, value, onChange, integer, hint, placeholder }: { l
     <Field
       label={label}
       value={text}
-      placeholder={placeholder ?? "inherit"}
+      placeholder={placeholder ?? t("inherit")}
       hint={hint}
       error={parsed === null ? (integer ? "Enter a whole number." : "Enter a number.") : null}
       onChangeText={(next) => {
@@ -259,6 +261,7 @@ type ListMode = "inherit" | "none" | "list";
 
 /** A list with three states: inherit (unset), none (`[]`), or chosen items. */
 function ListPicker({ label, hint, value, onChange, options, noneLabel = "None" }: { label: string; hint?: string; value: string[] | undefined; onChange: (value: string[] | undefined) => void; options: readonly string[]; noneLabel?: string }) {
+  const { t } = usePiTranslation();
   const [choosing, setChoosing] = useState(false);
   const [filter, setFilter] = useState("");
   const mode: ListMode = value === undefined ? "inherit" : value.length === 0 && !choosing ? "none" : "list";
@@ -276,9 +279,9 @@ function ListPicker({ label, hint, value, onChange, options, noneLabel = "None" 
       <Chips
         label={label}
         options={[
-          { label: "Inherit", value: "inherit" },
+          { label: t("inherit2"), value: "inherit" },
           { label: noneLabel, value: "none" },
-          { label: "Choose", value: "list" },
+          { label: t("choose"), value: "list" },
         ]}
         value={mode}
         onChange={(next: ListMode) => {
@@ -303,16 +306,15 @@ function ListPicker({ label, hint, value, onChange, options, noneLabel = "None" 
             </Row>
           ) : (
             <Txt size="xs" tone="muted">
-              Nothing chosen yet.
-            </Txt>
+              {t("nothingChosenYet")}</Txt>
           )}
-          <Field value={filter} onChangeText={setFilter} placeholder="Filter, or type a name or pattern and add it" onSubmit={() => add(filter)} />
+          <Field value={filter} onChangeText={setFilter} placeholder={t("filterOrTypeANameOrPattern")} onSubmit={() => add(filter)} />
           <Row gap={4} wrap>
             {suggestions.map((option) => (
               <Pill key={option} label={option} onPress={() => add(option)} />
             ))}
             {filter.trim() && !options.includes(filter.trim()) && !selected.includes(filter.trim()) ? (
-              <Button small variant="ghost" icon="Plus" label={`Add ${filter.trim()}`} onPress={() => add(filter)} />
+              <Button small variant="ghost" icon="Plus" label={t("addNamed", { name: filter.trim() })} onPress={() => add(filter)} />
             ) : null}
           </Row>
         </Stack>
@@ -324,10 +326,11 @@ function ListPicker({ label, hint, value, onChange, options, noneLabel = "None" 
 type ModelMode = "inherit" | "ask" | "model";
 
 function ModelPicker({ label, value, onChange, models, allowAsk = true, inheritHint }: { label: string; value: string | undefined; onChange: (value: string | undefined) => void; models: readonly string[]; allowAsk?: boolean; inheritHint: string }) {
+  const { t } = usePiTranslation();
   const mode: ModelMode = value === undefined ? "inherit" : value === ASK ? "ask" : "model";
-  const options: { label: string; value: ModelMode }[] = [{ label: "Inherit", value: "inherit" }];
-  if (allowAsk) options.push({ label: "Ask at run", value: "ask" });
-  options.push({ label: "Model", value: "model" });
+  const options: { label: string; value: ModelMode }[] = [{ label: t("inherit2"), value: "inherit" }];
+  if (allowAsk) options.push({ label: t("askAtRun"), value: "ask" });
+  options.push({ label: t("model"), value: "model" });
   const slash = value ? value.indexOf("/") : -1;
   const invalid = mode === "model" && !(slash > 0 && slash < (value ?? "").length - 1) ? "Use provider/id." : null;
   return (
@@ -348,8 +351,7 @@ function ModelPicker({ label, value, onChange, models, allowAsk = true, inheritH
         </Txt>
       ) : mode === "ask" ? (
         <Txt size="xs" tone="muted">
-          The run dialog asks for this model when the run starts.
-        </Txt>
+          {t("theRunDialogAsksForThisModel")}</Txt>
       ) : (
         <SuggestField label="" value={value ?? ""} onChange={(next) => onChange(next)} options={models} placeholder="provider/model-id" error={invalid} />
       )}
@@ -358,10 +360,11 @@ function ModelPicker({ label, value, onChange, models, allowAsk = true, inheritH
 }
 
 function ThinkingPicker({ value, onChange }: { value: string | undefined; onChange: (value: string | undefined) => void }) {
+  const { t } = usePiTranslation();
   return (
     <Chips
-      label="Thinking"
-      options={[{ label: "Inherit", value: INHERIT }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level as string }))]}
+      label={t("thinking")}
+      options={[{ label: t("inherit2"), value: INHERIT }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level as string }))]}
       value={value ?? INHERIT}
       onChange={(next: string) => onChange(next === INHERIT ? undefined : next)}
     />
@@ -369,17 +372,18 @@ function ThinkingPicker({ value, onChange }: { value: string | undefined; onChan
 }
 
 function EnvEditor({ value, onChange }: { value: Record<string, string> | undefined; onChange: (value: Record<string, string> | undefined) => void }) {
+  const { t } = usePiTranslation();
   const [text, setText] = useState(() => envText(value));
   return (
     <Field
-      label="Environment"
+      label={t("environment")}
       value={text}
       onChangeText={(next) => {
         setText(next);
         onChange(parseEnv(next));
       }}
       placeholder={"KEY=value\nDATABASE_URL=${STAGING_DATABASE_URL}"}
-      hint="One KEY=value per line. ${NAME} reads the environment of the runner, so secrets stay out of the file."
+      hint={t("oneKeyValuePerLineNameReads")}
       multiline
       mono
       minHeight={70}
@@ -388,6 +392,7 @@ function EnvEditor({ value, onChange }: { value: Record<string, string> | undefi
 }
 
 function SubagentRules({ value, onChange, subagents, models }: { value: SubagentRule[] | undefined; onChange: (value: SubagentRule[] | undefined) => void; subagents: readonly string[]; models: readonly string[] }) {
+  const { t } = usePiTranslation();
   const [choosing, setChoosing] = useState(false);
   const mode: ListMode = value === undefined ? "inherit" : value.length === 0 && !choosing ? "none" : "list";
   const rules = value ?? [];
@@ -395,11 +400,11 @@ function SubagentRules({ value, onChange, subagents, models }: { value: Subagent
   return (
     <Stack gap={6}>
       <Chips
-        label="Subagents"
+        label={t("subagents")}
         options={[
-          { label: "Inherit", value: "inherit" },
-          { label: "No subagent tool", value: "none" },
-          { label: "Rules", value: "list" },
+          { label: t("inherit2"), value: "inherit" },
+          { label: t("noSubagentTool"), value: "none" },
+          { label: t("rules"), value: "list" },
         ]}
         value={mode}
         onChange={(next: ListMode) => {
@@ -412,28 +417,26 @@ function SubagentRules({ value, onChange, subagents, models }: { value: Subagent
       {mode === "list" ? (
         <Stack gap={6}>
           <Txt size="xs" tone="muted">
-            Only these agent types may start. The first model without * and the first thinking level are the defaults.
-          </Txt>
+            {t("onlyTheseAgentTypesMayStartThe")}</Txt>
           {rules.map((rule, index) => (
             <Card key={index}>
               <Row justify="space-between">
                 <Txt size="sm" weight="600">
-                  Rule {index + 1}
+                  {t("rule")}{index + 1}
                 </Txt>
-                <IconButton icon="Trash2" label={`Remove subagent rule ${index + 1}`} tone="danger" onPress={() => onChange(rules.filter((_, i) => i !== index))} />
+                <IconButton icon="Trash2" label={t("removeSubagentRule", { index: index + 1 })} tone="danger" onPress={() => onChange(rules.filter((_, i) => i !== index))} />
               </Row>
-              <SuggestField label="Agent type" value={rule.agent} onChange={(agent) => update(index, { ...rule, agent })} options={subagents} placeholder="explore" />
+              <SuggestField label={t("agentType")} value={rule.agent} onChange={(agent) => update(index, { ...rule, agent })} options={subagents} placeholder="explore" />
               <CsvField
-                label="Models"
+                label={t("models")}
                 value={rule.models}
                 onChange={(list) => update(index, { ...rule, models: list })}
                 placeholder={`${DEFAULT_MODEL}, anthropic/*`}
-                hint="Comma-separated; * matches any text. Empty allows every model."
+                hint={t("commaSeparatedMatchesAnyTextEmptyAllows")}
               />
               <Stack gap={4}>
                 <Txt size="sm" weight="600">
-                  Thinking levels
-                </Txt>
+                  {t("thinkingLevels")}</Txt>
                 <Row gap={4} wrap>
                   {THINKING_LEVELS.map((level) => {
                     const on = (rule.thinking ?? []).includes(level);
@@ -455,7 +458,7 @@ function SubagentRules({ value, onChange, subagents, models }: { value: Subagent
             </Card>
           ))}
           <Row>
-            <Button small icon="Plus" label="Add rule" onPress={() => onChange([...rules, { agent: "" }])} />
+            <Button small icon="Plus" label={t("addRule")} onPress={() => onChange([...rules, { agent: "" }])} />
           </Row>
         </Stack>
       ) : null}
@@ -526,6 +529,7 @@ function Group({ title, first, children }: { title?: string; first?: boolean; ch
 
 /** Agent settings of the workflow or one step. Unset fields inherit. */
 function ScopeEditor({ scope, onChange, options, level }: { scope: Scope | undefined; onChange: (scope: Scope | undefined) => void; options: Options; level: "workflow" | "step" }) {
+  const { t } = usePiTranslation();
   const { compact } = useUi();
   const value = scope ?? {};
   const set = <K extends keyof Scope>(key: K, next: Scope[K]) => {
@@ -537,31 +541,31 @@ function ScopeEditor({ scope, onChange, options, level }: { scope: Scope | undef
   return (
     <Stack gap={16}>
       <Group first>
-        <ModelPicker label="Model" value={value.model} onChange={(model) => set("model", model)} models={options.models} inheritHint={inherit} />
+        <ModelPicker label={t("model")} value={value.model} onChange={(model) => set("model", model)} models={options.models} inheritHint={inherit} />
         <ThinkingPicker value={value.thinking} onChange={(thinking) => set("thinking", thinking)} />
       </Group>
-      <Group title="Capabilities">
-        <ListPicker label="Tools" value={value.tools} onChange={(tools) => set("tools", tools)} options={options.tools} hint="Tool names or * patterns. Inherit: pi's default tools." noneLabel="No tools" />
-        <ListPicker label="Skills" value={value.skills} onChange={(skills) => set("skills", skills)} options={options.skills} hint="Inherit: all skills. Skills that tasks run always load." noneLabel="No skills" />
-        <ListPicker label="MCP servers" value={value.mcp} onChange={(mcp) => set("mcp", mcp)} options={options.mcpServers} hint="Inherit: all servers." noneLabel="No MCP" />
+      <Group title={t("capabilities")}>
+        <ListPicker label={t("tools")} value={value.tools} onChange={(tools) => set("tools", tools)} options={options.tools} hint={t("toolNamesOrPatternsInheritPiS")} noneLabel={t("noTools")} />
+        <ListPicker label={t("skills")} value={value.skills} onChange={(skills) => set("skills", skills)} options={options.skills} hint={t("inheritAllSkillsSkillsThatTasksRun")} noneLabel={t("noSkills")} />
+        <ListPicker label={t("mcpServers")} value={value.mcp} onChange={(mcp) => set("mcp", mcp)} options={options.mcpServers} hint={t("inheritAllServers")} noneLabel={t("noMcp")} />
         <SubagentRules value={value.subagents} onChange={(subagents) => set("subagents", subagents)} subagents={options.subagents} models={options.models} />
       </Group>
-      <Group title="Environment and limits">
+      <Group title={t("environmentAndLimits")}>
         <EnvEditor value={value.env} onChange={(env) => set("env", env)} />
         <Field
-          label="System prompt"
+          label={t("systemPrompt")}
           value={value.systemPrompt ?? ""}
           onChangeText={(text) => set("systemPrompt", text.length ? text : undefined)}
-          placeholder="Text added to the agent's system prompt"
+          placeholder={t("textAddedToTheAgentSSystem")}
           multiline
           minHeight={60}
         />
         <View style={{ flexDirection: compact ? "column" : "row", gap: 10 }}>
           <View style={{ flex: 1 }}>
-            <NumberField label="Max turns" value={value.maxTurns} onChange={(n) => set("maxTurns", n)} integer hint="Per task run" />
+            <NumberField label={t("maxTurns")} value={value.maxTurns} onChange={(n) => set("maxTurns", n)} integer hint={t("perTaskRun")} />
           </View>
           <View style={{ flex: 1 }}>
-            <NumberField label="Max cost (USD)" value={value.maxCost} onChange={(n) => set("maxCost", n)} hint="Per session" />
+            <NumberField label={t("maxCostUsd")} value={value.maxCost} onChange={(n) => set("maxCost", n)} hint={t("perSession")} />
           </View>
         </View>
       </Group>
@@ -641,6 +645,7 @@ function TaskEditor({
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const [shown, setShown] = useState<Set<Feature>>(() => new Set((["delay", "repeat", "every", "until", "skill"] as const).filter((key) => task[key] !== undefined)));
   const set = <K extends keyof Task>(key: K, next: Task[K]) => {
@@ -659,23 +664,23 @@ function TaskEditor({
   const visible = (feature: Feature) => shown.has(feature) || task[feature] !== undefined;
   const summary = describeTask(task);
   const fields: ReactNode[] = [];
-  if (visible("delay")) fields.push(<DurationField key="delay" label="Wait first" value={task.delay} onChange={(delay) => set("delay", delay)} hint="Before the first run" />);
+  if (visible("delay")) fields.push(<DurationField key="delay" label={t("waitFirst")} value={task.delay} onChange={(delay) => set("delay", delay)} hint={t("beforeTheFirstRun")} />);
   if (visible("repeat"))
     fields.push(
       <NumberField
         key="repeat"
-        label="Runs"
+        label={t("runs")}
         value={task.repeat}
         onChange={(repeat) => set("repeat", repeat)}
         integer
         placeholder={task.until ? "10" : "1"}
-        hint={task.until ? "Most runs until the goal" : "How many times it runs"}
+        hint={task.until ? t("mostRunsUntilTheGoal") : t("howManyTimesItRuns")}
       />,
     );
-  if (visible("every")) fields.push(<DurationField key="every" label="Every" value={task.every} onChange={(every) => set("every", every)} hint={task.until ? "Between runs (default 1m)" : "Between runs"} />);
+  if (visible("every")) fields.push(<DurationField key="every" label={t("every")} value={task.every} onChange={(every) => set("every", every)} hint={task.until ? t("betweenRunsDefault1m") : t("betweenRuns")} />);
   if (visible("skill"))
     fields.push(
-      <SuggestField key="skill" label="Skill" value={task.skill ?? ""} onChange={(skill) => set("skill", skill.length ? skill : undefined)} options={skills} placeholder="Runs the prompt as /skill:NAME" />,
+      <SuggestField key="skill" label={t("skill")} value={task.skill ?? ""} onChange={(skill) => set("skill", skill.length ? skill : undefined)} options={skills} placeholder={t("runsThePromptAsSkillName")} />,
     );
   return (
     <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, backgroundColor: theme.colors.surface0, padding: compact ? 10 : 12, gap: 10 }}>
@@ -687,7 +692,7 @@ function TaskEditor({
             </Txt>
           </View>
           <Txt size="sm" weight="600">
-            {`Task ${index + 1}`}
+            {t("taskNumber", { number: index + 1 })}
           </Txt>
           {summary && compact ? null : (
             <Txt size="xs" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
@@ -696,27 +701,27 @@ function TaskEditor({
           )}
         </Row>
         <Row gap={0}>
-          <IconButton icon="ArrowUp" label={`Move task ${index + 1} up`} disabled={index === 0} onPress={() => onMove(index - 1)} />
-          <IconButton icon="ArrowDown" label={`Move task ${index + 1} down`} disabled={index === count - 1} onPress={() => onMove(index + 1)} />
-          <IconButton icon="Copy" label={`Duplicate task ${index + 1}`} onPress={onDuplicate} />
-          <IconButton icon="Trash2" label={`Delete task ${index + 1}`} tone="danger" disabled={count <= 1} onPress={onDelete} />
+          <IconButton icon="ArrowUp" label={t("moveTaskUp", { number: index + 1 })} disabled={index === 0} onPress={() => onMove(index - 1)} />
+          <IconButton icon="ArrowDown" label={t("moveTaskDown", { number: index + 1 })} disabled={index === count - 1} onPress={() => onMove(index + 1)} />
+          <IconButton icon="Copy" label={t("duplicateTask", { number: index + 1 })} onPress={onDuplicate} />
+          <IconButton icon="Trash2" label={t("deleteTaskNumber", { number: index + 1 })} tone="danger" disabled={count <= 1} onPress={onDelete} />
         </Row>
       </Row>
       <Field
         value={task.prompt}
         onChangeText={(prompt) => set("prompt", prompt)}
-        placeholder="What to do. {{name}} placeholders become inputs at run time."
+        placeholder={t("whatToDoNamePlaceholdersBecomeInputs", { name: "{{name}}" })}
         multiline
         minHeight={84}
       />
       <Row gap={6} wrap>
-        <FeatureChip icon="Clock" label="Wait" value={task.delay} active={visible("delay")} onPress={() => toggleFeature("delay")} />
-        <FeatureChip icon="Repeat" label="Repeat" value={task.repeat !== undefined ? `${task.repeat}×` : undefined} active={visible("repeat")} onPress={() => toggleFeature("repeat")} />
-        <FeatureChip icon="Timer" label="Every" value={task.every} active={visible("every")} onPress={() => toggleFeature("every")} />
-        <FeatureChip icon="Target" label="Until goal" active={visible("until")} onPress={() => toggleFeature("until")} />
-        <FeatureChip icon="BookOpen" label="Skill" value={task.skill} active={visible("skill")} onPress={() => toggleFeature("skill")} />
-        <FeatureChip icon="Hand" label="Approval" tone="warning" active={Boolean(task.confirm)} onPress={() => set("confirm", task.confirm ? undefined : true)} />
-        <FeatureChip icon="ShieldOff" label="Optional" active={Boolean(task.optional)} onPress={() => set("optional", task.optional ? undefined : true)} />
+        <FeatureChip icon="Clock" label={t("wait")} value={task.delay} active={visible("delay")} onPress={() => toggleFeature("delay")} />
+        <FeatureChip icon="Repeat" label={t("repeat")} value={task.repeat !== undefined ? `${task.repeat}×` : undefined} active={visible("repeat")} onPress={() => toggleFeature("repeat")} />
+        <FeatureChip icon="Timer" label={t("every")} value={task.every} active={visible("every")} onPress={() => toggleFeature("every")} />
+        <FeatureChip icon="Target" label={t("untilGoal")} active={visible("until")} onPress={() => toggleFeature("until")} />
+        <FeatureChip icon="BookOpen" label={t("skill")} value={task.skill} active={visible("skill")} onPress={() => toggleFeature("skill")} />
+        <FeatureChip icon="Hand" label={t("approval")} tone="warning" active={Boolean(task.confirm)} onPress={() => set("confirm", task.confirm ? undefined : true)} />
+        <FeatureChip icon="ShieldOff" label={t("optional")} active={Boolean(task.optional)} onPress={() => set("optional", task.optional ? undefined : true)} />
       </Row>
       {fields.length ? (
         <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 10 }}>
@@ -729,35 +734,34 @@ function TaskEditor({
       ) : null}
       {visible("until") ? (
         <Field
-          label="Until"
+          label={t("until")}
           value={task.until ?? ""}
           onChangeText={(until) => set("until", until.length ? until : undefined)}
-          placeholder="A goal: the task runs again until the agent reports it met"
+          placeholder={t("aGoalTheTaskRunsAgainUntil")}
         />
       ) : null}
       {task.confirm ? (
         <Txt size="xs" tone="warning">
-          The run waits here until someone approves the task in Paseo or pi.
-        </Txt>
+          {t("theRunWaitsHereUntilSomeoneApproves")}</Txt>
       ) : null}
       {task.optional ? (
         <Txt size="xs" tone="muted">
-          A failure skips the rest of this task; the workflow goes on.
-        </Txt>
+          {t("aFailureSkipsTheRestOfThis")}</Txt>
       ) : null}
     </View>
   );
 }
 
 function StepDetail({ step, index, options, onChange }: { step: Step; index: number; options: Options; onChange: (step: Step) => void }) {
+  const { t } = usePiTranslation();
   const setTasks = (tasks: Task[]) => onChange({ ...step, tasks });
   return (
     <Stack gap={14}>
-      <Panel icon="Box" title={`Step ${index + 1}`} subtitle="One pi agent runs this step's tasks in one session.">
-        <Field label="Name" value={step.name} onChangeText={(name) => onChange({ ...step, name })} hint={step.name && slug(step.name) !== step.name ? `Runs as ${slug(step.name)}` : undefined} />
+      <Panel icon="Box" title={t("stepNumber", { number: index + 1 })} subtitle={t("onePiAgentRunsThisStepS")}>
+        <Field label={t("name")} value={step.name} onChangeText={(name) => onChange({ ...step, name })} hint={step.name && slug(step.name) !== step.name ? `Runs as ${slug(step.name)}` : undefined} />
         <Chips
-          label="Context"
-          options={[{ label: "Inherit", value: INHERIT }, ...CONTEXT_MODES.map((mode) => ({ label: mode, value: mode as string }))]}
+          label={t("context")}
+          options={[{ label: t("inherit2"), value: INHERIT }, ...CONTEXT_MODES.map((mode) => ({ label: mode, value: mode as string }))]}
           value={step.context ?? INHERIT}
           onChange={(next: string) => {
             const updated: Step = { ...step };
@@ -767,14 +771,14 @@ function StepDetail({ step, index, options, onChange }: { step: Step; index: num
           }}
         />
         <Txt size="xs" tone="muted">
-          {step.context ? CONTEXT_DESCRIPTIONS[step.context] : "Uses the workflow's context."}
+          {step.context ? CONTEXT_DESCRIPTIONS[step.context] : t("usesTheWorkflowSContext")}
         </Txt>
       </Panel>
       <Panel
         icon="ListChecks"
-        title={`Tasks · ${step.tasks.length}`}
-        subtitle="They run in order in one session, so later tasks see the earlier ones."
-        right={<Button small icon="Plus" label="Task" onPress={() => setTasks([...step.tasks, { prompt: "" }])} />}
+        title={t("tasksCount", { count: step.tasks.length })}
+        subtitle={t("theyRunInOrderInOneSession")}
+        right={<Button small icon="Plus" label={t("task")} onPress={() => setTasks([...step.tasks, { prompt: "" }])} />}
       >
         {step.tasks.map((task, taskIndex) => (
           <TaskEditor
@@ -790,7 +794,7 @@ function StepDetail({ step, index, options, onChange }: { step: Step; index: num
           />
         ))}
       </Panel>
-      <Panel icon="Bot" title="Agent" subtitle={`This step: ${scopeSummary(step.agent)}. Unset fields inherit the workflow defaults.`}>
+      <Panel icon="Bot" title={t("agent")} subtitle={t("stepAgentDefaults", { summary: scopeSummary(step.agent) })}>
         <ScopeEditor key={`step-${index}`} scope={step.agent} onChange={(agent) => onChange({ ...step, agent })} options={options} level="step" />
       </Panel>
     </Stack>
@@ -798,6 +802,7 @@ function StepDetail({ step, index, options, onChange }: { step: Step; index: num
 }
 
 function WorkflowSettings({ workflow, options, onChange }: { workflow: Workflow; options: Options; onChange: (workflow: Workflow) => void }) {
+  const { t } = usePiTranslation();
   const mode = workflow.mode ?? "fixed";
   const context = workflow.context ?? "handoff";
   const planner = workflow.planner ?? {};
@@ -808,55 +813,55 @@ function WorkflowSettings({ workflow, options, onChange }: { workflow: Workflow;
   };
   return (
     <Stack gap={14}>
-      <Panel icon="Workflow" title="Workflow" subtitle="How the steps run and what each agent learns from the earlier ones.">
+      <Panel icon="Workflow" title={t("workflow")} subtitle={t("howTheStepsRunAndWhatEach")}>
         <Field
-          label="Description"
+          label={t("description")}
           value={workflow.description ?? ""}
           onChangeText={(description) => onChange({ ...workflow, description: description.length ? description : undefined })}
-          placeholder="What the workflow does. Every step agent sees it."
+          placeholder={t("whatTheWorkflowDoesEveryStepAgent")}
           multiline
           minHeight={64}
         />
         <Chips
-          label="Mode"
+          label={t("mode")}
           options={[
-            { label: "Fixed", value: "fixed" },
-            { label: "Dynamic", value: "dynamic" },
+            { label: t("fixed"), value: "fixed" },
+            { label: t("dynamic"), value: "dynamic" },
           ]}
           value={mode}
           onChange={(next: "fixed" | "dynamic") => onChange({ ...workflow, mode: next === "dynamic" ? "dynamic" : undefined })}
         />
         <Txt size="xs" tone="muted">
           {mode === "fixed"
-            ? "Runs the steps as written."
-            : "A planner model writes the remaining steps before each step, from the goal input, the reports so far, and the written steps as a starting plan."}
+            ? t("runsTheStepsAsWritten")
+            : t("aPlannerModelWritesTheRemainingSteps")}
         </Txt>
-        <Chips label="Context" options={CONTEXT_MODES.map((value) => ({ label: value, value }))} value={context} onChange={(next: ContextMode) => onChange({ ...workflow, context: next === "handoff" ? undefined : next })} />
+        <Chips label={t("context")} options={CONTEXT_MODES.map((value) => ({ label: value, value }))} value={context} onChange={(next: ContextMode) => onChange({ ...workflow, context: next === "handoff" ? undefined : next })} />
         <Txt size="xs" tone="muted">
           {CONTEXT_DESCRIPTIONS[context]}
         </Txt>
         <Toggle
-          label="Background by default"
-          hint="Runs keep going after the pi or plugin that started them stops."
+          label={t("backgroundByDefault")}
+          hint={t("runsKeepGoingAfterThePiOr")}
           value={Boolean(workflow.background)}
           onChange={(on) => onChange({ ...workflow, background: on ? true : undefined })}
         />
       </Panel>
       {mode === "dynamic" ? (
-        <Panel icon="Route" title="Planner" subtitle="Writes the remaining steps before each step.">
+        <Panel icon="Route" title={t("planner")} subtitle={t("writesTheRemainingStepsBeforeEachStep")}>
           <Field
-            label="Instructions"
+            label={t("instructions")}
             value={planner.instructions ?? ""}
             onChangeText={(instructions) => setPlanner({ ...planner, instructions: instructions.length ? instructions : undefined })}
-            placeholder="Rules for the plan"
+            placeholder={t("rulesForThePlan")}
             multiline
             minHeight={60}
           />
-          <ModelPicker label="Planner model" value={planner.model} onChange={(model) => setPlanner({ ...planner, model })} models={options.models} allowAsk={false} inheritHint="pi's default model." />
-          <NumberField label="Max steps" value={planner.maxSteps} onChange={(maxSteps) => setPlanner({ ...planner, maxSteps })} integer placeholder="12" />
+          <ModelPicker label={t("plannerModel")} value={planner.model} onChange={(model) => setPlanner({ ...planner, model })} models={options.models} allowAsk={false} inheritHint={t("piSDefaultModel")} />
+          <NumberField label={t("maxSteps")} value={planner.maxSteps} onChange={(maxSteps) => setPlanner({ ...planner, maxSteps })} integer placeholder="12" />
         </Panel>
       ) : null}
-      <Panel icon="Bot" title="Default agent" subtitle={`Every step uses these unless it sets its own: ${scopeSummary(workflow.agent)}.`}>
+      <Panel icon="Bot" title={t("defaultAgent")} subtitle={t("workflowAgentDefaults", { summary: scopeSummary(workflow.agent) })}>
         <ScopeEditor key="workflow" scope={workflow.agent} onChange={(agent) => onChange({ ...workflow, agent })} options={options} level="workflow" />
       </Panel>
     </Stack>
@@ -906,6 +911,7 @@ function StepRail({
   onSelect: (index: number | null) => void;
   onChange: (steps: Step[], select?: number | null) => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const steps = workflow.steps;
   const workflowModel = shortModel(workflow.agent?.model, "pi's default model");
@@ -926,10 +932,9 @@ function StepRail({
         <RailNode first last={steps.length === 0} selected={selected === null} label={<Icon name="Settings2" size={13} color={selected === null ? theme.colors.accentForeground : theme.colors.foregroundMuted} />}>
           {null}
         </RailNode>
-        <Pressable accessibilityRole="button" accessibilityLabel="Workflow settings" onPress={() => onSelect(null)} style={row(selected === null)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("workflowSettings")} onPress={() => onSelect(null)} style={row(selected === null)}>
           <Txt size="sm" weight="600">
-            Workflow settings
-          </Txt>
+            {t("workflowSettings")}</Txt>
           <Txt size="xs" tone="muted" numberOfLines={1}>
             {`${workflow.mode === "dynamic" ? "dynamic" : "fixed"} · ${workflow.context ?? "handoff"} · ${workflowModel}`}
           </Txt>
@@ -947,10 +952,10 @@ function StepRail({
               {null}
             </RailNode>
             <Stack gap={0} style={{ flex: 1 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Step ${index + 1} ${step.name}`} onPress={() => onSelect(index)} style={row(active)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("stepNamed", { number: index + 1, name: step.name })} onPress={() => onSelect(index)} style={row(active)}>
                 <Row gap={6}>
                   <Txt size="sm" weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
-                    {step.name || "(unnamed)"}
+                    {step.name || t("unnamed")}
                   </Txt>
                   {approvals ? <Icon name="Hand" size={12} color={theme.colors.statusWarning} /> : null}
                   {loops ? <Icon name="Repeat" size={12} color={theme.colors.foregroundMuted} /> : null}
@@ -964,11 +969,11 @@ function StepRail({
               </Pressable>
               {active ? (
                 <Row gap={0} style={{ paddingLeft: 4, marginTop: -2, marginBottom: 4 }}>
-                  <IconButton icon="ArrowUp" label={`Move step ${index + 1} up`} disabled={index === 0} onPress={() => onChange(move(steps, index, index - 1), index - 1)} />
-                  <IconButton icon="ArrowDown" label={`Move step ${index + 1} down`} disabled={index === steps.length - 1} onPress={() => onChange(move(steps, index, index + 1), index + 1)} />
+                  <IconButton icon="ArrowUp" label={t("moveStepUp", { number: index + 1 })} disabled={index === 0} onPress={() => onChange(move(steps, index, index - 1), index - 1)} />
+                  <IconButton icon="ArrowDown" label={t("moveStepDown", { number: index + 1 })} disabled={index === steps.length - 1} onPress={() => onChange(move(steps, index, index + 1), index + 1)} />
                   <IconButton
                     icon="Copy"
-                    label={`Duplicate step ${index + 1}`}
+                    label={t("duplicateStep", { number: index + 1 })}
                     onPress={() => {
                       const next = insertCopy(steps, index);
                       next[index + 1] = { ...next[index + 1], name: uniqueStepName(steps, slug(step.name) || "step") };
@@ -977,7 +982,7 @@ function StepRail({
                   />
                   <IconButton
                     icon="Trash2"
-                    label={`Delete step ${index + 1}`}
+                    label={t("deleteStepNumber", { number: index + 1 })}
                     tone="danger"
                     onPress={() => {
                       const next = steps.filter((_, i) => i !== index);
@@ -992,7 +997,7 @@ function StepRail({
       })}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Add step"
+        accessibilityLabel={t("addStep")}
         onPress={() => onChange([...steps, { name: uniqueStepName(steps, "step"), tasks: [{ prompt: "" }] }], steps.length)}
         style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
           marginTop: 8,
@@ -1011,12 +1016,11 @@ function StepRail({
       >
         <Icon name="Plus" size={14} color={theme.colors.foregroundMuted} />
         <Txt size="sm" tone="muted" weight="500">
-          Add step
-        </Txt>
+          {t("addStep")}</Txt>
       </Pressable>
       {steps.length === 0 ? (
         <Txt size="xs" tone="muted" style={{ paddingTop: 8, paddingLeft: 36 }}>
-          {workflow.mode === "dynamic" ? "A dynamic workflow may start without steps; the planner writes them." : "A fixed workflow needs at least one step."}
+          {workflow.mode === "dynamic" ? t("aDynamicWorkflowMayStartWithoutSteps") : t("aFixedWorkflowNeedsAtLeastOne")}
         </Txt>
       ) : null}
     </Stack>
@@ -1024,6 +1028,7 @@ function StepRail({
 }
 
 function Validation({ workflow }: { workflow: Workflow }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const problems = useMemo(() => workflowProblems(workflow), [workflow]);
   const inputs = useMemo(() => workflowInputs(workflow), [workflow]);
@@ -1046,22 +1051,20 @@ function Validation({ workflow }: { workflow: Workflow }) {
           <Row gap={5}>
             <Icon name="CircleCheck" size={14} color={theme.colors.statusSuccess} />
             <Txt size="sm" tone="success" weight="500">
-              Valid
-            </Txt>
+              {t("valid")}</Txt>
           </Row>
         )}
         {inputs.length ? (
           <Row gap={6} wrap style={{ marginLeft: problems.length ? 0 : 8 }}>
             <Txt size="sm" tone="muted">
-              Inputs
-            </Txt>
+              {t("inputs")}</Txt>
             {inputs.map((input) => (
               <Badge key={input} label={`{{${input}}}`} tone="accent" />
             ))}
           </Row>
         ) : null}
         {asks.map((ask) => (
-          <Badge key={ask.target} icon="MessageCircleQuestion" label={ask.target === -1 ? "asks for the default model" : `asks for a model: step ${ask.target + 1}`} tone="warning" />
+          <Badge key={ask.target} icon="MessageCircleQuestion" label={ask.target === -1 ? t("asksForTheDefaultModel") : `asks for a model: step ${ask.target + 1}`} tone="warning" />
         ))}
       </Row>
     </Stack>
@@ -1069,11 +1072,12 @@ function Validation({ workflow }: { workflow: Workflow }) {
 }
 
 function NameInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      accessibilityLabel="Workflow name"
+      accessibilityLabel={t("workflowName")}
       value={value}
       onChangeText={onChange}
       placeholder="workflow-name"
@@ -1117,13 +1121,14 @@ function DraftCard({
   onDraft: () => void;
   problems: string[];
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
     <View style={{ borderWidth: 1, borderColor: open ? tint(theme.colors.accent, 0.5) : theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel="Draft with AI"
+        accessibilityLabel={t("draftWithAi")}
         onPress={onToggle}
         style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
           flexDirection: "row",
@@ -1138,10 +1143,9 @@ function DraftCard({
         </View>
         <Stack gap={0} style={{ flex: 1 }}>
           <Txt size="sm" weight="600">
-            Draft with AI
-          </Txt>
+            {t("draftWithAi")}</Txt>
           <Txt size="xs" tone="muted" numberOfLines={1}>
-            {`Describe it; ${DEFAULT_MODEL} writes the workflow and you review it here before saving.`}
+            {t("draftWithModel", { model: DEFAULT_MODEL })}
           </Txt>
         </Stack>
         <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color={theme.colors.foregroundMuted} />
@@ -1151,14 +1155,14 @@ function DraftCard({
           <Field
             value={description}
             onChangeText={onDescription}
-            placeholder="The steps, who does each, models, approvals, and waits. For example: implement a change, check it against current docs, open a PR, wait for CI, and merge after my approval."
+            placeholder={t("theStepsWhoDoesEachModelsApprovals")}
             multiline
             minHeight={80}
           />
           <Row gap={8} justify="flex-end">
-            <Button label={busy ? "Drafting…" : "Draft workflow"} icon="Sparkles" variant="primary" busy={busy} disabled={!description.trim()} onPress={onDraft} />
+            <Button label={busy ? t("drafting") : t("draftWorkflow")} icon="Sparkles" variant="primary" busy={busy} disabled={!description.trim()} onPress={onDraft} />
           </Row>
-          {problems.length ? <Notice tone="warning" title="The draft has problems to fix">{problems.join("; ")}</Notice> : null}
+          {problems.length ? <Notice tone="warning" title={t("theDraftHasProblemsToFix")}>{problems.join("; ")}</Notice> : null}
         </View>
       ) : null}
     </View>
@@ -1185,6 +1189,7 @@ export function WorkflowEditor(props: EditorProps) {
 }
 
 function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const toast = useToast();
   const start = useMemo(() => startingWorkflow(target), [target]);
@@ -1328,14 +1333,14 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
     if (existing.error) {
       return (
         <Stack gap={12}>
-          <ErrorBox title={`Cannot open ${target.name}`} error={existing.error} />
+          <ErrorBox title={t("cannotOpenWorkflow", { name: target.name })} error={existing.error} />
           <Row>
-            <Button label="Back" icon="ArrowLeft" onPress={onClose} />
+            <Button label={t("back")} icon="ArrowLeft" onPress={onClose} />
           </Row>
         </Stack>
       );
     }
-    return <Spinner label={`Opening ${target.name}…`} />;
+    return <Spinner label={t("openingWorkflow", { name: target.name })} />;
   }
 
   const canSave = problems.length === 0 && !(jsonMode && jsonError);
@@ -1347,24 +1352,24 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
       <Stack gap={10}>
         <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: 10 }}>
           <Row gap={6} style={{ flex: 1 }}>
-            <IconButton icon="ArrowLeft" label="Close the editor" onPress={close} />
+            <IconButton icon="ArrowLeft" label={t("closeTheEditor")} onPress={close} />
             <NameInput value={workflow.name} onChange={(name) => change({ ...workflow, name })} />
           </Row>
           <Row gap={8} justify={compact ? "space-between" : "flex-end"} wrap>
             <View style={{ justifyContent: "center" }}>
-              {dirty ? <Badge label="unsaved" tone="warning" /> : origin ? <Badge label="saved" tone="success" icon="Check" /> : <Badge label="new" />}
+              {dirty ? <Badge label={t("unsaved")} tone="warning" /> : origin ? <Badge label={t("saved")} tone="success" icon="Check" /> : <Badge label={t("new")} />}
             </View>
             <Chips
               options={[
-                { label: "Form", value: "form" },
+                { label: t("form"), value: "form" },
                 { label: "JSON", value: "json" },
               ]}
               value={jsonMode ? "json" : "form"}
               onChange={(next: "form" | "json") => toggleJson(next === "json")}
             />
             <Row gap={8}>
-              <Button label="Save" icon="Save" variant={onRun ? "secondary" : "primary"} busy={save.isPending} disabled={!canSave} onPress={() => void doSave("save")} />
-              {onRun ? <Button label="Save and run" icon="Play" variant="primary" disabled={!canSave || save.isPending} onPress={() => void doSave("run")} /> : null}
+              <Button label={t("save")} icon="Save" variant={onRun ? "secondary" : "primary"} busy={save.isPending} disabled={!canSave} onPress={() => void doSave("save")} />
+              {onRun ? <Button label={t("saveAndRun")} icon="Play" variant="primary" disabled={!canSave || save.isPending} onPress={() => void doSave("run")} /> : null}
             </Row>
           </Row>
         </View>
@@ -1378,10 +1383,9 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
         >
           <Row gap={8}>
             <Txt size="sm" tone="muted">
-              Save to
-            </Txt>
+              {t("saveTo")}</Txt>
             <Chips
-              options={cwd ? [{ label: "Global", value: "global" as ScopeName }, { label: "This project", value: "project" as ScopeName }] : [{ label: "Global", value: "global" as ScopeName }]}
+              options={cwd ? [{ label: t("global"), value: "global" as ScopeName }, { label: t("thisProject"), value: "project" as ScopeName }] : [{ label: t("global"), value: "global" as ScopeName }]}
               value={scope}
               onChange={(next: ScopeName) => {
                 setScope(next);
@@ -1409,14 +1413,13 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
         </View>
         {!cwd ? (
           <Txt size="xs" tone="muted" style={{ paddingHorizontal: compact ? 0 : 6 }}>
-            Open the editor from a workspace to save project workflows.
-          </Txt>
+            {t("openTheEditorFromAWorkspaceTo")}</Txt>
         ) : null}
       </Stack>
 
       {scope === "project" && cwd ? <WorkspaceNotices cwd={cwd} what="project workflows" /> : null}
       {start.error ? <Notice tone="danger">{start.error}</Notice> : null}
-      {catalog.data?.error ? <Notice tone="warning" title="pi's catalog is not available">{`Skills, MCP servers, and models are not listed (${catalog.data.error}). You can still type names.`}</Notice> : null}
+      {catalog.data?.error ? <Notice tone="warning" title={t("piSCatalogIsNotAvailable")}>{t("catalogError", { error: catalog.data.error })}</Notice> : null}
 
       <DraftCard
         open={draftOpen}
@@ -1436,12 +1439,10 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
             <Row gap={8}>
               <Icon name="Braces" size={15} color={theme.colors.foregroundMuted} />
               <Txt size="sm" weight="600">
-                Definition
-              </Txt>
+                {t("definition")}</Txt>
             </Row>
             <Txt size="xs" tone="muted">
-              Unknown fields are errors, as in pi.
-            </Txt>
+              {t("unknownFieldsAreErrorsAsInPi")}</Txt>
           </Row>
           <Field
             value={jsonText}
@@ -1493,14 +1494,13 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
       )}
 
       <Txt size="xs" tone="muted">
-        Saving validates the workflow as pi does and writes it in pi's format. Running pi sessions pick up the change the next time they list workflows.
-      </Txt>
+        {t("savingValidatesTheWorkflowAsPiDoes")}</Txt>
 
       <ConfirmModal
         open={confirmClose}
-        title="Discard changes?"
-        body="The workflow has unsaved changes."
-        confirmLabel="Discard"
+        title={t("discardChanges")}
+        body={t("theWorkflowHasUnsavedChanges")}
+        confirmLabel={t("discard")}
         danger
         onConfirm={() => {
           setConfirmClose(false);
@@ -1510,9 +1510,9 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
       />
       <ConfirmModal
         open={pendingDraft !== null}
-        title="Replace the form with the draft?"
-        body="The draft replaces the workflow in the editor. Nothing is saved until you press Save."
-        confirmLabel="Replace"
+        title={t("replaceTheFormWithTheDraft")}
+        body={t("theDraftReplacesTheWorkflowInThe")}
+        confirmLabel={t("replace")}
         onConfirm={() => {
           if (pendingDraft) applyDraft(pendingDraft.workflow, pendingDraft.problems);
           setPendingDraft(null);
@@ -1521,9 +1521,9 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
       />
       <ConfirmModal
         open={pendingOverwrite !== null}
-        title={`Overwrite ${fileName}?`}
+        title={t("overwriteWorkflow", { name: fileName })}
         body={`A ${scope} workflow named ${fileName} exists already. Saving replaces it.`}
-        confirmLabel="Overwrite"
+        confirmLabel={t("overwrite")}
         danger
         busy={save.isPending}
         onConfirm={() => {

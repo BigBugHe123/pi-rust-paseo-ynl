@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { pluginSettings } from "../shared/contracts";
-import { parsePairs } from "../shared/mcp";
+import { parseMcpServerDraft, parsePairs } from "../shared/mcp";
 import { applySettings } from "../server/pi";
 import {
   addArgs,
@@ -26,6 +26,27 @@ const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pi-rust-mcp-")));
 const agentDir = path.join(root, "agent");
 const project = path.join(root, "project");
 const fakePi = path.join(root, "pi");
+
+test("MCP JSON imports one server into the add form", () => {
+  const stdio = parseMcpServerDraft(JSON.stringify({ mcpServers: { docs: {
+    command: "npx", args: ["-y", "argument with spaces", " trailing "], env: { KEY: "a=b" },
+  } } }));
+  assert.equal(stdio.name, "docs");
+  assert.equal(stdio.transport, "stdio");
+  assert.equal(stdio.args, "-y\nargument with spaces\n trailing ");
+  assert.equal(stdio.env, "KEY=a=b");
+
+  const http = parseMcpServerDraft(JSON.stringify({
+    type: "streamable-http", url: "https://example.com/mcp", headers: { Authorization: "Bearer ${TOKEN}" }, exposure: "direct",
+  }));
+  assert.equal(http.transport, "http");
+  assert.equal(http.url, "https://example.com/mcp");
+  assert.equal(http.headers, "Authorization=Bearer ${TOKEN}");
+  assert.equal(http.exposure, "direct");
+
+  assert.throws(() => parseMcpServerDraft('{"mcpServers":{"a":{},"b":{}}}'), /exactly one/);
+  assert.throws(() => parseMcpServerDraft('{"type":"stdio","url":"https://example.com"}'), /conflict/);
+});
 
 // `mcp list` prints $FAKE_LIST and exits with $FAKE_CODE. `mcp login` follows $FAKE_LOGIN:
 // `listen` prints a URL and waits for the callback on a loopback port, `hang` prints one, writes

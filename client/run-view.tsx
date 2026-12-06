@@ -1,5 +1,6 @@
 // One workflow run, live: a stepper of its steps, the selected step's agent transcript,
 // approvals, waits, messages to the working agent, and run control.
+import { usePiTranslation, type PiMessageKey } from "./messages";
 import { copyText, Icon, Markdown, StreamedText, useToast } from "@getpaseo/plugin/client/ui";
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -40,13 +41,13 @@ type PickedStep = number | null;
 
 type DetailTab = "output" | "report" | "memory" | "log" | "definition" | "inputs";
 
-const DETAIL_TABS: readonly { id: DetailTab; label: string; icon: string }[] = [
-  { id: "output", label: "Output", icon: "TerminalSquare" },
-  { id: "report", label: "Report", icon: "FileText" },
-  { id: "memory", label: "Memory", icon: "NotebookPen" },
-  { id: "log", label: "Log", icon: "ScrollText" },
-  { id: "definition", label: "Definition", icon: "Braces" },
-  { id: "inputs", label: "Inputs", icon: "TextCursorInput" },
+const DETAIL_TABS: readonly { id: DetailTab; labelKey: PiMessageKey; icon: string }[] = [
+  { id: "output", labelKey: "output", icon: "TerminalSquare" },
+  { id: "report", labelKey: "report", icon: "FileText" },
+  { id: "memory", labelKey: "memory", icon: "NotebookPen" },
+  { id: "log", labelKey: "log", icon: "ScrollText" },
+  { id: "definition", labelKey: "definition", icon: "Braces" },
+  { id: "inputs", labelKey: "inputs", icon: "TextCursorInput" },
 ];
 
 function stepTone(status: StepStatus): Tone {
@@ -74,6 +75,7 @@ export function RunView(props: { id: string; onBack?: () => void }) {
 }
 
 function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
+  const { t } = usePiTranslation();
   const { compact } = useUi();
   const query = useRpcQuery(
     runGetRpc,
@@ -86,13 +88,13 @@ function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
   const [picked, setPicked] = useState<PickedStep>(null);
   const [tab, setTab] = useState<DetailTab>("output");
 
-  if (query.isPending) return <Spinner label="Loading the run" />;
+  if (query.isPending) return <Spinner label={t("loadingTheRun")} />;
   if (query.isError || !run) {
     const missing = errorMessage(query.error).includes("No run");
     return (
       <Stack gap={12}>
         {onBack ? <BackLink onBack={onBack} /> : null}
-        {missing ? <Empty icon="Trash2" title={`Run ${id} was deleted.`} /> : <ErrorBox title="Cannot read the run" error={query.error} />}
+        {missing ? <Empty icon="Trash2" title={t("deletedRun", { id })} /> : <ErrorBox title={t("cannotReadTheRun")} error={query.error} />}
       </Stack>
     );
   }
@@ -107,15 +109,14 @@ function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
       <Row justify="space-between">
         <Row gap={6}>
           <Txt size="sm" weight="600">
-            Steps
-          </Txt>
-          <Txt size="sm" tone="muted">{`${run.stepsDone} of ${run.stepCount} done`}</Txt>
+            {t("steps")}</Txt>
+          <Txt size="sm" tone="muted">{t("stepsCompleted", { done: run.stepsDone, total: run.stepCount })}</Txt>
         </Row>
-        {!following ? <Button small variant="ghost" label="Follow current" icon="Crosshair" onPress={() => setPicked(null)} /> : null}
+        {!following ? <Button small variant="ghost" label={t("followCurrent")} icon="Crosshair" onPress={() => setPicked(null)} /> : null}
       </Row>
       {run.steps.length === 0 ? (
         <Txt size="sm" tone="muted">
-          {run.mode === "dynamic" ? "The planner has not written any steps yet." : "This workflow has no steps."}
+          {run.mode === "dynamic" ? t("thePlannerHasNotWrittenAnySteps") : t("thisWorkflowHasNoSteps")}
         </Txt>
       ) : (
         <View>
@@ -143,7 +144,7 @@ function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
     <Card padded={false} style={{ flex: 1, minWidth: 0, gap: 0 }}>
       {step ? <StepHeader step={step} index={selected} now={now} /> : null}
       <View style={{ paddingHorizontal: compact ? 8 : 12 }}>
-        <TabBar tabs={detailTabs} value={shownTab} onChange={setTab} />
+        <TabBar tabs={detailTabs.map(({ labelKey, ...item }) => ({ ...item, label: t(labelKey) }))} value={shownTab} onChange={setTab} />
       </View>
       <View style={{ padding: compact ? 12 : 16 }}>
         <StepDetail run={run} step={step ?? null} index={selected} tab={shownTab} />
@@ -158,7 +159,7 @@ function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
       <RunHeader run={run} now={now} onBack={onBack} />
       {active && run.approval ? <ApprovalBanner run={run} /> : null}
       {active && run.waitUntilMs != null ? <WaitBanner run={run} now={now} /> : null}
-      {run.error ? <ErrorBox title={run.status === "failed" ? "The run failed" : "Error"} error={run.error} /> : null}
+      {run.error ? <ErrorBox title={run.status === "failed" ? t("theRunFailed") : t("error")} error={run.error} /> : null}
       {run.note && !run.approval && !(active && run.waitUntilMs != null) ? <Notice tone="muted">{run.note}</Notice> : null}
       {compact ? (
         <Stack gap={16}>
@@ -176,14 +177,14 @@ function RunBody({ id, onBack }: { id: string; onBack?: () => void }) {
 }
 
 function BackLink({ onBack }: { onBack: () => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Back to runs" onPress={onBack} hitSlop={6} style={{ alignSelf: "flex-start" }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("backToRuns")} onPress={onBack} hitSlop={6} style={{ alignSelf: "flex-start" }}>
       <Row gap={4}>
         <Icon name="ArrowLeft" size={14} color={theme.colors.foregroundMuted} />
         <Txt size="sm" tone="muted">
-          All runs
-        </Txt>
+          {t("allRuns")}</Txt>
       </Row>
     </Pressable>
   );
@@ -206,6 +207,7 @@ function MetaItem({ icon, children }: { icon: string; children: ReactNode }) {
 }
 
 function RunHeader({ run, now, onBack }: { run: RunDetail; now: number; onBack?: () => void }) {
+  const { t } = usePiTranslation();
   const toast = useToast();
   const { compact, theme } = useUi();
   const cost = costLabel(run.cost);
@@ -219,7 +221,7 @@ function RunHeader({ run, now, onBack }: { run: RunDetail; now: number; onBack?:
           {run.workflow || run.id}
         </Txt>
         <RunStatusBadge status={run.status} stale={run.stale} approval={Boolean(run.approval)} large />
-        {run.mode === "dynamic" ? <Badge label="dynamic" tone="accent" icon="Sparkles" /> : null}
+        {run.mode === "dynamic" ? <Badge label={t("dynamic2")} tone="accent" icon="Sparkles" /> : null}
       </Row>
       <WorkspaceChip dir={run.cwd} size="md" />
       {run.description ? (
@@ -246,13 +248,13 @@ function RunHeader({ run, now, onBack }: { run: RunDetail; now: number; onBack?:
       <Row gap={compact ? 10 : 18} wrap>
         <MetaItem icon="Timer">{`${elapsedLabel(run.startedMs, run.endedMs, now)}${live(run) ? "" : " total"}`}</MetaItem>
         {cost ? <MetaItem icon="Coins">{cost}</MetaItem> : null}
-        <MetaItem icon="CalendarClock">{`Started ${relativeTime(run.startedMs)} by ${startedBy}`}</MetaItem>
+        <MetaItem icon="CalendarClock">{t("startedBy", { time: relativeTime(run.startedMs, t), author: startedBy })}</MetaItem>
         {model ? <MetaItem icon="Cpu">{model}</MetaItem> : null}
-        {live(run) ? <MetaItem icon={run.background ? "Layers" : "Pin"}>{run.background ? "Background" : "Foreground"}</MetaItem> : null}
+        {live(run) ? <MetaItem icon={run.background ? "Layers" : "Pin"}>{run.background ? t("background") : t("foreground")}</MetaItem> : null}
         {owner && live(run) ? <MetaItem icon="Server">{owner}</MetaItem> : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Copy the run id ${run.id}`}
+          accessibilityLabel={t("copyRunId", { id: run.id })}
           hitSlop={4}
           onPress={() =>
             void copyText(run.id).then(
@@ -281,6 +283,7 @@ function RunHeader({ run, now, onBack }: { run: RunDetail; now: number; onBack?:
 }
 
 function ApprovalBanner({ run }: { run: RunDetail }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const warning = theme.colors.statusWarning;
   const approval = run.approval;
@@ -294,11 +297,10 @@ function ApprovalBanner({ run }: { run: RunDetail }) {
         </View>
         <Stack gap={4} style={{ flex: 1 }}>
           <Txt size="sm" weight="600" tone="warning">
-            Waits for your approval
-          </Txt>
+            {t("waitsForYourApproval")}</Txt>
           <Txt size="lg" weight="600">{`“${approval.task}”`}</Txt>
           <Txt size="sm" tone="muted">
-            {[`Step ${approval.step + 1}${stepName ? ` · ${stepName}` : ""}`, `asked ${relativeTime(approval.askedMs)}`].join(" · ")}
+            {[stepName ? t("stepWithName", { step: approval.step + 1, name: stepName }) : t("stepNumber", { number: approval.step + 1 }), t("askedAgo", { time: relativeTime(approval.askedMs, t) })].join(" · ")}
           </Txt>
         </Stack>
       </Row>
@@ -308,6 +310,7 @@ function ApprovalBanner({ run }: { run: RunDetail }) {
 }
 
 function WaitBanner({ run, now }: { run: RunDetail; now: number }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const control = useRunControl();
   const left = waitLeft(run.waitUntilMs, now);
@@ -331,8 +334,7 @@ function WaitBanner({ run, now }: { run: RunDetail; now: number }) {
         <Stack gap={2} style={{ flex: 1 }}>
           <Row gap={8}>
             <Txt size="sm" tone="muted">
-              Next run in
-            </Txt>
+              {t("nextRunIn")}</Txt>
             <Txt size="lg" weight="600" mono>
               {left ?? ""}
             </Txt>
@@ -344,12 +346,13 @@ function WaitBanner({ run, now }: { run: RunDetail; now: number }) {
           ) : null}
         </Stack>
       </Row>
-      <Button variant="outline" icon="FastForward" label="End wait now" busy={control.isPending} onPress={() => control.mutate({ id: run.id, action: "skip" })} />
+      <Button variant="outline" icon="FastForward" label={t("endWaitNow")} busy={control.isPending} onPress={() => control.mutate({ id: run.id, action: "skip" })} />
     </View>
   );
 }
 
 function RunActions({ run, onBack }: { run: RunDetail; onBack?: () => void }) {
+  const { t } = usePiTranslation();
   const control = useRunControl();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -359,21 +362,21 @@ function RunActions({ run, onBack }: { run: RunDetail; onBack?: () => void }) {
   const busy = (action: string) => control.isPending && control.variables?.action === action;
   return (
     <Row gap={6} wrap>
-      {resumable ? <Button small variant="primary" icon="Play" label="Resume" busy={busy("resume")} onPress={() => control.mutate({ id: run.id, action: "resume" })} /> : null}
+      {resumable ? <Button small variant="primary" icon="Play" label={t("resume")} busy={busy("resume")} onPress={() => control.mutate({ id: run.id, action: "resume" })} /> : null}
       {active ? (
         run.background ? (
-          <Button small variant="outline" icon="Pin" label="Bring to foreground" busy={busy("foreground")} onPress={() => control.mutate({ id: run.id, action: "foreground" })} />
+          <Button small variant="outline" icon="Pin" label={t("bringToForeground")} busy={busy("foreground")} onPress={() => control.mutate({ id: run.id, action: "foreground" })} />
         ) : (
-          <Button small variant="outline" icon="Layers" label="Send to background" busy={busy("background")} onPress={() => control.mutate({ id: run.id, action: "background" })} />
+          <Button small variant="outline" icon="Layers" label={t("sendToBackground")} busy={busy("background")} onPress={() => control.mutate({ id: run.id, action: "background" })} />
         )
       ) : null}
-      {active ? <Button small variant="danger" icon="Square" label="Stop" busy={busy("stop")} onPress={() => setConfirmStop(true)} /> : null}
-      {deletable ? <Button small variant="ghost" icon="Trash2" label="Delete" busy={busy("delete")} onPress={() => setConfirmDelete(true)} /> : null}
+      {active ? <Button small variant="danger" icon="Square" label={t("stop")} busy={busy("stop")} onPress={() => setConfirmStop(true)} /> : null}
+      {deletable ? <Button small variant="ghost" icon="Trash2" label={t("delete")} busy={busy("delete")} onPress={() => setConfirmDelete(true)} /> : null}
       <ConfirmModal
         open={confirmStop}
-        title="Stop this run?"
-        body={`${run.workflow} stops after its current agent call. A stopped run can resume later at the task that did not finish.`}
-        confirmLabel="Stop run"
+        title={t("stopThisRun")}
+        body={t("runStopBody", { workflow: run.workflow })}
+        confirmLabel={t("stopRun")}
         danger
         busy={busy("stop")}
         onClose={() => setConfirmStop(false)}
@@ -381,9 +384,9 @@ function RunActions({ run, onBack }: { run: RunDetail; onBack?: () => void }) {
       />
       <ConfirmModal
         open={confirmDelete}
-        title="Delete this run?"
-        body={`This removes ${run.dir}: its state, the session files of its agents, the shared notes, and the logs. It cannot be undone.`}
-        confirmLabel="Delete run"
+        title={t("deleteThisRun")}
+        body={t("runDeleteBody", { directory: run.dir })}
+        confirmLabel={t("deleteRun")}
         danger
         busy={busy("delete")}
         onClose={() => setConfirmDelete(false)}
@@ -460,6 +463,7 @@ function StepItem({
   selected: boolean;
   onPress: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const meta = [shortModel(step.model), stepTime(step, now), costLabel(step.cost)].filter(Boolean).join(" · ");
   const counts = [step.taskCount ? `tasks ${step.tasksDone}/${step.taskCount}` : "", step.runs > 1 ? `${step.runs} runs` : ""].filter(Boolean).join(" · ");
@@ -475,7 +479,7 @@ function StepItem({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected }}
-        accessibilityLabel={`Show step ${index + 1}, ${step.name}, ${step.status}`}
+        accessibilityLabel={t("showStep", { number: index + 1, name: step.name, status: step.status })}
         onPress={onPress}
         style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
           flex: 1,
@@ -494,7 +498,7 @@ function StepItem({
           <Txt weight={selected ? "600" : "500"} numberOfLines={1} style={{ flexShrink: 1 }} tone={step.status === "pending" ? "muted" : "default"}>
             {step.name}
           </Txt>
-          {waiting ? <Badge label="approval" tone="warning" /> : step.status === "failed" ? <Badge label="failed" tone="danger" /> : null}
+          {waiting ? <Badge label={t("approval2")} tone="warning" /> : step.status === "failed" ? <Badge label={t("failed2")} tone="danger" /> : null}
         </Row>
         {meta ? (
           <Txt size="xs" tone="muted" numberOfLines={1}>
@@ -549,6 +553,7 @@ function StepHeader({ step, index, now }: { step: StepRun; index: number; now: n
 }
 
 function StepDetail({ run, step, index, tab }: { run: RunDetail; step: StepRun | null; index: number; tab: DetailTab }) {
+  const { t } = usePiTranslation();
   switch (tab) {
     case "output":
       return step ? <StepOutput run={run} step={step} index={index} /> : null;
@@ -564,8 +569,7 @@ function StepDetail({ run, step, index, tab }: { run: RunDetail; step: StepRun |
       if (entries.length === 0) {
         return (
           <Txt size="sm" tone="muted">
-            This run has no inputs.
-          </Txt>
+            {t("thisRunHasNoInputs")}</Txt>
         );
       }
       return (
@@ -580,24 +584,25 @@ function StepDetail({ run, step, index, tab }: { run: RunDetail; step: StepRun |
 }
 
 function StepOutput({ run, step, index }: { run: RunDetail; step: StepRun; index: number }) {
+  const { t } = usePiTranslation();
   const running = live(run) && step.status === "running";
   const query = useRpcQuery(runOutputRpc, { id: run.id, step: index, limit: 300 }, { refetchInterval: poll(running, 1500) });
   const { theme } = useUi();
-  if (query.isPending) return <Spinner label="Loading the output" />;
-  if (query.isError) return <ErrorBox title="Cannot read the output" error={query.error} />;
+  if (query.isPending) return <Spinner label={t("loadingTheOutput")} />;
+  if (query.isError) return <ErrorBox title={t("cannotReadTheOutput")} error={query.error} />;
   const { entries, total } = query.data;
   const empty = entries.length === 0 && !step.writing && !(running && step.activity);
   return (
     <Stack gap={10}>
-      {total > entries.length ? <Txt size="xs" tone="muted">{`Showing the last ${entries.length} of ${total} entries.`}</Txt> : null}
+      {total > entries.length ? <Txt size="xs" tone="muted">{t("showingLastEntries", { shown: entries.length, total })}</Txt> : null}
       {empty ? (
         <Empty
           icon={step.status === "pending" ? "CircleDashed" : running ? "Loader" : "MessageSquareDashed"}
-          title={step.status === "pending" ? "This step has not started yet" : running ? "No output yet" : "No output recorded"}
+          title={step.status === "pending" ? t("thisStepHasNotStartedYet") : running ? t("noOutputYet") : t("noOutputRecorded")}
           body={
             step.status === "pending" || running
               ? undefined
-              : "Runs from older versions of the workflows extension keep their output only in the step's session file. The Report tab has its summary."
+              : t("runsFromOlderVersionsOfTheWorkflows")
           }
         />
       ) : null}
@@ -609,8 +614,7 @@ function StepOutput({ run, step, index }: { run: RunDetail; step: StepRun; index
           <Row gap={4}>
             <StatusDot tone="success" pulse size={5} />
             <Txt size="xs" tone="muted" weight="600">
-              Writing
-            </Txt>
+              {t("writing")}</Txt>
           </Row>
           <StreamedText text={step.writing} phase="streaming" style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 21 }} />
         </View>
@@ -628,6 +632,7 @@ function StepOutput({ run, step, index }: { run: RunDetail; step: StepRun; index
 }
 
 function PromptCard({ text }: { text: string }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [open, setOpen] = useState(false);
   const long = text.split("\n").length > 6 || text.length > 500;
@@ -637,13 +642,12 @@ function PromptCard({ text }: { text: string }) {
         <Row gap={6}>
           <Icon name="ListTodo" size={13} color={theme.colors.foregroundMuted} />
           <Txt size="xs" weight="600" tone="muted">
-            Task
-          </Txt>
+            {t("task")}</Txt>
         </Row>
         {long ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={open ? "Show less of the task" : "Show the whole task"} onPress={() => setOpen(!open)} hitSlop={6}>
+          <Pressable accessibilityRole="button" accessibilityLabel={open ? t("showLessOfTheTask") : t("showTheWholeTask")} onPress={() => setOpen(!open)} hitSlop={6}>
             <Txt size="xs" tone="muted">
-              {open ? "Show less" : "Show all"}
+              {open ? t("showLess") : t("showAll")}
             </Txt>
           </Pressable>
         ) : null}
@@ -656,6 +660,7 @@ function PromptCard({ text }: { text: string }) {
 }
 
 function OutputRow({ entry }: { entry: OutputEntry }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   switch (entry.kind) {
     case "prompt":
@@ -664,8 +669,7 @@ function OutputRow({ entry }: { entry: OutputEntry }) {
       return (
         <View style={{ alignSelf: "flex-end", maxWidth: "85%", gap: 3, alignItems: "flex-end" }}>
           <Txt size="xs" tone="muted" weight="600">
-            You
-          </Txt>
+            {t("you")}</Txt>
           <View style={{ backgroundColor: tint(theme.colors.accent, 0.35), borderRadius: 12, borderTopRightRadius: 4, paddingHorizontal: 12, paddingVertical: 8 }}>
             <Txt size="sm" selectable>
               {entry.text}
@@ -705,19 +709,19 @@ function OutputRow({ entry }: { entry: OutputEntry }) {
 }
 
 function StepReport({ step }: { step: StepRun }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   return (
     <Stack gap={14}>
       {step.summary ? (
         <Markdown>{step.summary}</Markdown>
       ) : (
-        <Empty icon="FileText" title="No report yet" body="Each agent run of the step ends with a report." />
+        <Empty icon="FileText" title={t("noReportYet")} body={t("eachAgentRunOfTheStepEnds")} />
       )}
       {step.log.length ? (
         <Stack gap={6}>
           <Txt size="sm" weight="600">
-            Log
-          </Txt>
+            {t("log")}</Txt>
           {step.log.map((line, position) => (
             <Row key={position} gap={8} align="flex-start">
               <View style={{ width: 4, height: 4, borderRadius: 2, marginTop: 8, backgroundColor: theme.colors.foregroundMuted }} />
@@ -733,6 +737,7 @@ function StepReport({ step }: { step: StepRun }) {
 }
 
 function RunFiles({ id, active, which }: { id: string; active: boolean; which: "memory" | "log" }) {
+  const { t } = usePiTranslation();
   const query = useRpcQuery(runFilesRpc, { id }, { refetchInterval: poll(active, 3000) });
   if (query.isPending) return <Spinner />;
   if (query.isError) return <ErrorBox error={query.error} />;
@@ -740,17 +745,18 @@ function RunFiles({ id, active, which }: { id: string; active: boolean; which: "
     return query.data.memory.trim() ? (
       <Markdown>{query.data.memory}</Markdown>
     ) : (
-      <Empty icon="NotebookPen" title="No shared notes" body="Step agents write them with workflow_memory when the workflow context is memory." />
+      <Empty icon="NotebookPen" title={t("noSharedNotes")} body={t("stepAgentsWriteThemWithWorkflowMemory")} />
     );
   }
   return query.data.runnerLog.trim() ? (
     <CodeBlock text={query.data.runnerLog} />
   ) : (
-    <Empty icon="ScrollText" title="The runner log is empty" body="The runner writes here only when something goes wrong." />
+    <Empty icon="ScrollText" title={t("theRunnerLogIsEmpty")} body={t("theRunnerWritesHereOnlyWhenSomething")} />
   );
 }
 
 function SteerBox({ id, stepName }: { id: string; stepName: string }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const [message, setMessage] = useState("");
   const steer = useRpcMutation(runSteerRpc, {
@@ -764,13 +770,12 @@ function SteerBox({ id, stepName }: { id: string; stepName: string }) {
     <View style={{ borderTopWidth: 1, borderColor: theme.colors.border, padding: compact ? 12 : 16, gap: 6 }}>
       <Row gap={8} align="flex-end">
         <View style={{ flex: 1 }}>
-          <Field value={message} onChangeText={setMessage} placeholder={`Message the agent of ${stepName}`} onSubmit={send} />
+          <Field value={message} onChangeText={setMessage} placeholder={t("messageStepAgent", { step: stepName })} onSubmit={send} />
         </View>
-        <Button variant="primary" icon="Send" label="Send" busy={steer.isPending} disabled={!message.trim()} onPress={send} />
+        <Button variant="primary" icon="Send" label={t("send")} busy={steer.isPending} disabled={!message.trim()} onPress={send} />
       </Row>
       <Txt size="xs" tone="muted">
-        The agent reads it after its current tool call.
-      </Txt>
+        {t("theAgentReadsItAfterItsCurrent")}</Txt>
     </View>
   );
 }

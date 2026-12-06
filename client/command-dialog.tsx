@@ -1,5 +1,6 @@
 // The dialog an extension command waits on: a select, a confirm, an input, or an editor, answered
 // from Paseo. A dialog with a timeout counts down and gives up when pi does.
+import { usePiTranslation } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -33,6 +34,7 @@ export function CommandDialogModal({
   busy: boolean;
   onAnswer: (dialog: string, answer: CommandAnswer) => void;
 }) {
+  const { t } = usePiTranslation();
   const [text, setText] = useState("");
   useEffect(() => setText(dialog?.prefill ?? ""), [dialog?.id]);
   const secondsLeft = useSecondsLeft(dialog);
@@ -67,18 +69,18 @@ export function CommandDialogModal({
           {dialog.method === "editor" ? <Field value={text} onChangeText={setText} placeholder={dialog.placeholder ?? undefined} multiline minHeight={180} autoFocus /> : null}
           {secondsLeft !== null ? (
             <Txt size="xs" tone="muted">
-              {expired ? "pi stopped waiting for an answer." : `pi stops waiting in ${secondsLeft} s.`}
+              {expired ? t("piStoppedWaitingForAnAnswer") : `pi stops waiting in ${secondsLeft} s.`}
             </Txt>
           ) : null}
           <Row justify="flex-end" gap={8} wrap>
-            <Button label="Cancel" variant="ghost" disabled={busy} onPress={cancel} />
+            <Button label={t("cancel")} variant="ghost" disabled={busy} onPress={cancel} />
             {dialog.method === "confirm" ? (
               <>
-                <Button label="No" variant="outline" disabled={busy} onPress={() => answer({ confirmed: false })} />
-                <Button label="Yes" variant="primary" busy={busy} onPress={() => answer({ confirmed: true })} />
+                <Button label={t("no")} variant="outline" disabled={busy} onPress={() => answer({ confirmed: false })} />
+                <Button label={t("yes")} variant="primary" busy={busy} onPress={() => answer({ confirmed: true })} />
               </>
             ) : null}
-            {dialog.method === "input" || dialog.method === "editor" ? <Button label="Submit" variant="primary" busy={busy} onPress={() => answer({ value: text })} /> : null}
+            {dialog.method === "input" || dialog.method === "editor" ? <Button label={t("submit")} variant="primary" busy={busy} onPress={() => answer({ value: text })} /> : null}
           </Row>
         </Stack>
       ) : null}

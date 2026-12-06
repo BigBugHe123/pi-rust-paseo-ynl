@@ -1,5 +1,6 @@
 // Saved workflows of a workspace: list as pipelines, create, edit, copy, delete, and run. In a
 // worktree it also offers the workflows saved in the main checkout.
+import { usePiTranslation } from "./messages";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Fragment, useEffect, useState } from "react";
@@ -115,6 +116,7 @@ function WorkflowList({
   onRun: (item: WorkflowListItem, origin: Origin) => void;
   onOpenRun: (id: string) => void;
 }) {
+  const { t } = usePiTranslation();
   const list = useRpcQuery(workflowsListRpc, { cwd: cwd || undefined }, { refetchInterval: 15_000 });
   const info = useDirInfo(cwd);
   const mainCheckout = info.data?.git?.isWorktree ? info.data.git.mainCheckout : null;
@@ -163,55 +165,55 @@ function WorkflowList({
   return (
     <Stack gap={24}>
       <Row gap={10} wrap justify="space-between">
-        <Button label="New workflow" variant="primary" icon="Plus" onPress={() => onEdit({ kind: "new", scope: defaultScope })} />
+        <Button label={t("newWorkflow")} variant="primary" icon="Plus" onPress={() => onEdit({ kind: "new", scope: defaultScope })} />
         <Row gap={4}>
           <Txt size="xs" tone="muted">
             {list.data ? `${workflows.length} workflow${workflows.length === 1 ? "" : "s"}` : ""}
           </Txt>
-          <IconButton icon="RefreshCw" label="Refresh" onPress={() => void list.refetch()} />
+          <IconButton icon="RefreshCw" label={t("refresh")} onPress={() => void list.refetch()} />
         </Row>
       </Row>
       {overview.data && !overview.data.workflows.installed ? (
-        <Notice tone="warning" title="The workflows extension is not installed">
-          {overview.data.workflows.error ?? "Install marketplace:workflows on the Extensions tab."}
+        <Notice tone="warning" title={t("theWorkflowsExtensionIsNotInstalled")}>
+          {overview.data.workflows.error ?? t("installMarketplaceWorkflowsOnTheExtensionsTab")}
         </Notice>
       ) : null}
       {cwd ? <WorkspaceNotices cwd={cwd} what="project workflows" /> : null}
       {list.error ? <ErrorBox error={list.error} /> : null}
-      {list.isLoading ? <Spinner label="Reading workflows" /> : null}
+      {list.isLoading ? <Spinner label={t("readingWorkflows")} /> : null}
       {(list.data?.errors ?? []).map((error) => (
-        <ErrorBox key={error} title="Unreadable workflow file" error={error} />
+        <ErrorBox key={error} title={t("unreadableWorkflowFile")} error={error} />
       ))}
       {list.data && workflows.length === 0 && fromMain.length === 0 ? (
         <Card>
           <Empty
             icon="Workflow"
-            title="No workflows yet"
-            body="A workflow is a list of steps. One pi agent runs each step with its own model, tools, skills, and MCP servers; tasks can wait, repeat, loop until a goal, or wait for your approval."
-            action={<Button label="Create a workflow" variant="primary" icon="Plus" onPress={() => onEdit({ kind: "new", scope: defaultScope })} />}
+            title={t("noWorkflowsYet")}
+            body={t("aWorkflowIsAListOfSteps")}
+            action={<Button label={t("createAWorkflow")} variant="primary" icon="Plus" onPress={() => onEdit({ kind: "new", scope: defaultScope })} />}
           />
         </Card>
       ) : null}
       {project.length > 0 ? (
-        <Section title="This workspace" description="Saved in this workspace's .pi folder.">
+        <Section title={t("thisWorkspace")} description={t("savedInThisWorkspaceSPiFolder")}>
           <Stack gap={10}>{project.map((item) => card(item, { definitionCwd: cwd, fromMain: false }))}</Stack>
         </Section>
       ) : null}
       {fromMain.length > 0 && mainCheckout ? (
-        <Section title="From the main checkout" description={`Saved in ${mainCheckout}. Runs here use this worktree as their directory.`}>
+        <Section title={t("fromTheMainCheckout")} description={`Saved in ${mainCheckout}. Runs here use this worktree as their directory.`}>
           <Stack gap={10}>{fromMain.map((item) => card(item, { definitionCwd: mainCheckout, fromMain: true }))}</Stack>
         </Section>
       ) : null}
       {global.length > 0 ? (
-        <Section title="Global" description="Every workspace can run these.">
+        <Section title={t("global")} description={t("everyWorkspaceCanRunThese")}>
           <Stack gap={10}>{global.map((item) => card(item, { definitionCwd: null, fromMain: false }))}</Stack>
         </Section>
       ) : null}
       <ConfirmModal
         open={deleting !== null}
-        title="Delete workflow"
+        title={t("deleteWorkflow")}
         body={`Delete the ${deleting?.item.source === "global" ? "global" : "project"} workflow ${deleting?.item.name}? Its runs stay in the run history.`}
-        confirmLabel="Delete"
+        confirmLabel={t("delete")}
         danger
         busy={remove.isPending}
         onClose={() => setDeleting(null)}
@@ -294,6 +296,7 @@ function WorkflowCard({
   onHistory: () => void;
   onOpenRun: (id: string) => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const broken = item.problems.length > 0;
   return (
@@ -308,11 +311,11 @@ function WorkflowCard({
               <Txt size="lg" weight="600">
                 {item.name}
               </Txt>
-              {origin.fromMain ? <Badge label="main checkout" icon="GitBranch" /> : <Badge label={item.source === "global" ? "global" : "workspace"} icon={item.source === "global" ? "Globe" : "FolderGit2"} />}
-              {item.mode === "dynamic" ? <Badge label="dynamic" tone="accent" icon="Sparkles" /> : null}
-              {item.background ? <Badge label="background" icon="MoonStar" /> : null}
-              {item.askModels.length > 0 ? <Badge label="asks for models" tone="warning" /> : null}
-              {broken ? <Badge label="invalid" tone="danger" icon="CircleAlert" /> : null}
+              {origin.fromMain ? <Badge label={t("mainCheckout")} icon="GitBranch" /> : <Badge label={item.source === "global" ? t("global2") : t("workspace2")} icon={item.source === "global" ? "Globe" : "FolderGit2"} />}
+              {item.mode === "dynamic" ? <Badge label={t("dynamic2")} tone="accent" icon="Sparkles" /> : null}
+              {item.background ? <Badge label={t("background2")} icon="MoonStar" /> : null}
+              {item.askModels.length > 0 ? <Badge label={t("asksForModels")} tone="warning" /> : null}
+              {broken ? <Badge label={t("invalid")} tone="danger" icon="CircleAlert" /> : null}
             </Row>
             {item.description ? (
               <Txt size="sm" tone="muted" numberOfLines={2}>
@@ -327,10 +330,10 @@ function WorkflowCard({
           <IconButton icon="History" label={`Runs of ${item.name}`} tone={expanded ? "default" : "muted"} onPress={onHistory} />
           {origin.fromMain ? null : <IconButton icon="Trash2" label={`Delete ${item.name}`} tone="danger" onPress={onDelete} />}
           <View style={{ width: 6 }} />
-          <Button small variant="primary" icon="Play" label={origin.fromMain ? "Run here" : "Run"} disabled={broken} onPress={onRun} />
+          <Button small variant="primary" icon="Play" label={origin.fromMain ? t("runHere") : t("run")} disabled={broken} onPress={onRun} />
         </Row>
       </View>
-      {item.steps.length > 0 ? <Pipeline steps={item.steps} /> : <Txt size="sm" tone="muted">The planner writes the steps when the run starts.</Txt>}
+      {item.steps.length > 0 ? <Pipeline steps={item.steps} /> : <Txt size="sm" tone="muted">{t("thePlannerWritesTheStepsWhenThe")}</Txt>}
       <Row gap={10} wrap>
         <Txt size="xs" tone="muted">
           {`${item.taskCount} task${item.taskCount === 1 ? "" : "s"} · ${CONTEXT_DESCRIPTIONS[item.context as ContextMode] ?? item.context}`}

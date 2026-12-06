@@ -1,4 +1,5 @@
 // The Pi Rust screen, and the Workflows workspace panel.
+import { usePiTranslation, type PiMessageKey } from "./messages";
 import type { PluginScreenProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -16,23 +17,25 @@ import { useRpcQuery } from "./queries";
 import { RunView } from "./run-view";
 import { RunsList } from "./runs";
 import { SessionsTab } from "./sessions";
+import { SessionDefaultsSettings } from "./settings";
 import { SkillsTab } from "./skills";
 import { SubscriptionsTab } from "./subscriptions";
 import { Badge, BrandMark, FitWidth, Row, Stack, TabBar, Txt, UiProvider, shortPath, useUi, type Navigation } from "./ui";
 import { WorkflowsTab } from "./workflows";
 import { kindIcon, useWorkspaceIndex, WorkspaceChip, WorkspacePickerModal } from "./workspaces";
 
-const TABS: readonly { id: ManagerTab; label: string; icon: string }[] = [
-  { id: "overview", label: "Overview", icon: "LayoutDashboard" },
-  { id: "extensions", label: "Extensions", icon: "Puzzle" },
-  { id: "mcp", label: "MCP", icon: "Plug" },
-  { id: "subscriptions", label: "Subscriptions", icon: "Gauge" },
-  { id: "plugins", label: "Claude plugins", icon: "Store" },
-  { id: "skills", label: "Skills", icon: "Sparkles" },
-  { id: "context", label: "Context", icon: "ScrollText" },
-  { id: "workflows", label: "Workflows", icon: "Workflow" },
-  { id: "runs", label: "Runs", icon: "Activity" },
-  { id: "sessions", label: "Sessions", icon: "History" },
+const TABS: readonly { id: ManagerTab; labelKey: PiMessageKey; icon: string }[] = [
+  { id: "overview", labelKey: "overview", icon: "LayoutDashboard" },
+  { id: "defaults", labelKey: "piSessionDefaults", icon: "SlidersHorizontal" },
+  { id: "extensions", labelKey: "extensions", icon: "Puzzle" },
+  { id: "mcp", labelKey: "mcp", icon: "Plug" },
+  { id: "subscriptions", labelKey: "subscriptions", icon: "Gauge" },
+  { id: "plugins", labelKey: "claudePlugins", icon: "Store" },
+  { id: "skills", labelKey: "skills", icon: "Sparkles" },
+  { id: "context", labelKey: "context", icon: "ScrollText" },
+  { id: "workflows", labelKey: "workflows", icon: "Workflow" },
+  { id: "runs", labelKey: "runs", icon: "Activity" },
+  { id: "sessions", labelKey: "sessions", icon: "History" },
 ];
 
 function isTab(value: string | undefined): value is ManagerTab {
@@ -61,14 +64,15 @@ export function ManagerScreen({ theme, layout, params, navigation }: PluginScree
 }
 
 function WorkspaceSwitcher({ cwd, onPress }: { cwd: string; onPress: () => void }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const { workspace, project } = useWorkspaceIndex().find(cwd);
-  const title = !cwd ? "No project" : workspace ? workspace.projectName : (project?.name ?? shortPath(cwd));
-  const detail = !cwd ? "Global settings and workflows" : workspace ? workspace.label : cwd;
+  const title = !cwd ? t("noProject") : workspace ? workspace.projectName : (project?.name ?? shortPath(cwd));
+  const detail = !cwd ? t("globalSettingsAndWorkflows") : workspace ? workspace.label : cwd;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Workspace: ${title}, ${detail}. Change workspace`}
+      accessibilityLabel={t("workspaceSwitcherLabel", { title, detail })}
       onPress={onPress}
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
         flexDirection: "row",
@@ -90,7 +94,7 @@ function WorkspaceSwitcher({ cwd, onPress }: { cwd: string; onPress: () => void 
           <Txt size="sm" weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
           </Txt>
-          {workspace?.kind === "worktree" ? <Badge label="worktree" /> : workspace?.isMain ? <Badge label="main" /> : null}
+          {workspace?.kind === "worktree" ? <Badge label={t("worktree")} /> : workspace?.isMain ? <Badge label="main" /> : null}
         </Row>
         <Txt size="xs" tone="muted" numberOfLines={1} mono={!workspace && Boolean(cwd)}>
           {detail}
@@ -111,6 +115,7 @@ function editorRequest(params: Record<string, string>): EditorRequest | null {
 }
 
 function Manager({ params }: { params: Record<string, string> }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const [tab, setTab] = useState<ManagerTab>(isTab(params.tab) ? params.tab : params.run ? "runs" : "overview");
   const [cwd, setCwdState] = useState(params.cwd ?? lastCwd());
@@ -141,7 +146,7 @@ function Manager({ params }: { params: Record<string, string> }) {
     setRun(id);
     setTab("runs");
   };
-  const tabs = TABS.map((item) => (item.id === "runs" ? { ...item, ...runsBadge(counts) } : item));
+  const tabs = TABS.map(({ id, icon, labelKey }) => ({ id, icon, label: t(labelKey), ...(id === "runs" ? runsBadge(counts) : {}) }));
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: compact ? 14 : 28, paddingTop: compact ? 14 : 24, paddingBottom: 48, gap: 20, maxWidth: 1180, width: "100%", alignSelf: "center" }} keyboardShouldPersistTaps="handled">
@@ -156,7 +161,7 @@ function Manager({ params }: { params: Record<string, string> }) {
                 {overview.data?.pi.version ? <Badge label={`v${overview.data.pi.version}`} /> : null}
               </Row>
               <Txt size="xs" tone="muted" numberOfLines={1}>
-                {overview.data ? `pi · ${overview.data.agentDir}` : "Agent harness, extensions, and workflows"}
+                {overview.data ? `pi · ${overview.data.agentDir}` : t("agentHarnessExtensionsAndWorkflows")}
               </Txt>
             </Stack>
           </Row>
@@ -173,6 +178,7 @@ function Manager({ params }: { params: Record<string, string> }) {
         />
         <Stack gap={16}>
           {tab === "overview" ? <OverviewTab cwd={cwd} onNavigate={setTab} /> : null}
+          {tab === "defaults" ? <SessionDefaultsSettings /> : null}
           {tab === "extensions" ? <ExtensionsTab cwd={cwd} onNavigate={setTab} /> : null}
           {tab === "mcp" ? <McpTab cwd={cwd} /> : null}
           {tab === "subscriptions" ? <SubscriptionsTab /> : null}
@@ -184,7 +190,7 @@ function Manager({ params }: { params: Record<string, string> }) {
           {tab === "sessions" ? <SessionsTab cwd={cwd} /> : null}
         </Stack>
       </ScrollView>
-      <WorkspacePickerModal open={picking} value={cwd} allowNone title="Choose a workspace" onChange={setCwd} onClose={() => setPicking(false)} />
+      <WorkspacePickerModal open={picking} value={cwd} allowNone title={t("chooseAWorkspace")} onChange={setCwd} onClose={() => setPicking(false)} />
     </View>
   );
 }
@@ -202,6 +208,7 @@ export function WorkflowsPanel({ theme, layout, workspaceId, navigation }: Plugi
 }
 
 function Panel({ workspaceId }: { workspaceId: string }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const [tab, setTab] = useState<PanelTab>("workflows");
@@ -222,8 +229,8 @@ function Panel({ workspaceId }: { workspaceId: string }) {
         </Row>
         <TabBar
           tabs={[
-            { id: "workflows" as const, label: "Workflows", icon: "Workflow" },
-            { id: "runs" as const, label: "Runs", icon: "Activity", ...runsBadge(counts) },
+            { id: "workflows" as const, label: t("workflows"), icon: "Workflow" },
+            { id: "runs" as const, label: t("runs"), icon: "Activity", ...runsBadge(counts) },
           ]}
           value={tab}
           onChange={(next) => {
@@ -232,7 +239,7 @@ function Panel({ workspaceId }: { workspaceId: string }) {
           }}
         />
         {!directory ? (
-          <Txt tone="muted">This workspace has no directory.</Txt>
+          <Txt tone="muted">{t("thisWorkspaceHasNoDirectory")}</Txt>
         ) : tab === "workflows" ? (
           <WorkflowsTab cwd={directory} onOpenRun={openRun} />
         ) : run ? (

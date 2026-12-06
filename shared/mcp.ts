@@ -147,3 +147,57 @@ export function parsePairs(text: string, what: "environment variable" | "header"
   }
   return { pairs, error: null };
 }
+
+const DraftServer = z.strictObject({
+  name: z.string().optional(),
+  type: z.enum(["http", "streamable-http", "stdio"]).optional(),
+  transport: z.enum(["http", "streamable-http", "stdio"]).optional(),
+  url: z.string().optional(),
+  command: z.string().optional(),
+  args: z.array(z.string().min(1).regex(/^[^\r\n]+$/)).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  exposure: z.enum(MCP_EXPOSURES).optional(),
+});
+
+const JsonObject = z.record(z.string(), z.unknown());
+
+export function parseMcpServerDraft(text: string) {
+  const root = JsonObject.parse(JSON.parse(text));
+  const direct = DraftServer.safeParse(root);
+  let name: string | undefined;
+  let server = direct.data;
+  if (!server) {
+    const entries = Object.entries("mcpServers" in root ? JsonObject.parse(root.mcpServers) : root);
+    if (entries.length !== 1) throw new Error("Expected exactly one MCP server.");
+    const [[key, value]] = entries;
+    name = key;
+    server = DraftServer.parse(value);
+  }
+  const declared = [server.type, server.transport].filter(Boolean).map((type) => type === "stdio" ? "stdio" : "http");
+  const transport: "http" | "stdio" = declared[0] ?? (server.command !== undefined ? "stdio" : "http");
+  if (declared.some((type) => type !== transport)
+      || (transport === "http" && (server.command !== undefined || server.args !== undefined || server.env !== undefined))
+      || (transport === "stdio" && (server.url !== undefined || server.headers !== undefined))) {
+    throw new Error("The server fields conflict with its transport.");
+  }
+  const lines = (values: Record<string, string> | undefined, what: "environment variable" | "header") => {
+    const pairs = Object.entries(values ?? {});
+    const text = pairs.map(([key, value]) => `${key}=${value}`).join("\n");
+    const parsed = parsePairs(text, what);
+    if (parsed.error || JSON.stringify(parsed.pairs) !== JSON.stringify(pairs)) {
+      throw new Error(`The ${what} values must fit on individual KEY=VALUE lines.`);
+    }
+    return text;
+  };
+  return {
+    name: name ?? server.name,
+    transport,
+    url: server.url ?? "",
+    command: server.command ?? "",
+    args: (server.args ?? []).join("\n"),
+    env: lines(server.env, "environment variable"),
+    headers: lines(server.headers, "header"),
+    exposure: server.exposure ?? "codemode",
+  };
+}

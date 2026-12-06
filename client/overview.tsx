@@ -1,8 +1,10 @@
 // pi itself: version and path, updates, default model, health, limits, usage, and settings files.
+import { usePiTranslation } from "./messages";
 import type { RpcOutput } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
+import { chatToolDefaultsRpc } from "../shared/chat-policy";
 import {
   authCheckRpc,
   defaultsWriteRpc,
@@ -52,6 +54,7 @@ import { WorkspaceNotices } from "./workspaces";
 type Overview = RpcOutput<typeof overviewRpc>;
 
 export function OverviewTab({ cwd, onNavigate }: { cwd: string; onNavigate: (tab: ManagerTab) => void }) {
+  const { t } = usePiTranslation();
   const { compact } = useUi();
   const overview = useRpcQuery(overviewRpc, { cwd: cwd || undefined }, { refetchInterval: 10_000 });
   return (
@@ -60,8 +63,8 @@ export function OverviewTab({ cwd, onNavigate }: { cwd: string; onNavigate: (tab
       {overview.error ? <ErrorBox error={overview.error} /> : null}
       {overview.data?.pi.error ? <ErrorBox title="pi" error={overview.data.pi.error} /> : null}
       {overview.data && !overview.data.workflows.installed ? (
-        <Notice tone="warning" title="Workflows are not installed">
-          {overview.data.workflows.error ?? "Install marketplace:workflows on the Extensions tab."}
+        <Notice tone="warning" title={t("workflowsAreNotInstalled")}>
+          {overview.data.workflows.error ?? t("installMarketplaceWorkflowsOnTheExtensionsTab")}
         </Notice>
       ) : null}
       <Tiles cwd={cwd} overview={overview.data} onNavigate={onNavigate} />
@@ -82,6 +85,7 @@ export function OverviewTab({ cwd, onNavigate }: { cwd: string; onNavigate: (tab
 }
 
 function Tiles({ cwd, overview, onNavigate }: { cwd: string; overview: Overview | undefined; onNavigate: (tab: ManagerTab) => void }) {
+  const { t } = usePiTranslation();
   const extensions = useRpcQuery(extensionsListRpc, { scope: "global" }, { staleTime: 30_000 });
   const workflows = useRpcQuery(workflowsListRpc, { cwd: cwd || undefined }, { staleTime: 15_000 });
   const ext = extensions.data?.extensions ?? [];
@@ -94,24 +98,24 @@ function Tiles({ cwd, overview, onNavigate }: { cwd: string; overview: Overview 
       <StatTile icon="Terminal" label="pi" value={overview?.pi.version ? `v${overview.pi.version}` : "…"} hint={overview?.pi.path ? shortPath(overview.pi.path) : undefined} />
       <StatTile
         icon="Puzzle"
-        label="Extensions"
+        label={t("extensions")}
         value={extensions.data ? `${enabled} on` : "…"}
         hint={extensions.data ? `${ext.length} installed · ${extensions.data.packages.filter((p) => p.scope === "global").length} packages` : undefined}
         onPress={() => onNavigate("extensions")}
       />
       <StatTile
         icon="Workflow"
-        label="Workflows"
+        label={t("workflows")}
         value={workflows.data ? String(flows.length) : "…"}
         hint={workflows.data ? (cwd ? `${project} in this workspace · ${flows.length - project} global` : `${flows.length} global`) : undefined}
         onPress={() => onNavigate("workflows")}
       />
       <StatTile
         icon={runs?.approvals ? "Hand" : "Activity"}
-        label="Runs"
+        label={t("runs")}
         tone={runs?.approvals ? "warning" : runs?.active ? "accent" : "default"}
         value={runs ? (runs.active ? `${runs.active} active` : "Idle") : "…"}
-        hint={runs?.approvals ? `${runs.approvals} waiting for approval` : "No approvals waiting"}
+        hint={runs?.approvals ? `${runs.approvals} waiting for approval` : t("noApprovalsWaiting")}
         onPress={() => onNavigate("runs")}
       />
     </Row>
@@ -136,6 +140,7 @@ function CardTitle({ icon, title, right }: { icon: string; title: string; right?
 }
 
 function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const models = useRpcQuery(modelsRpc, {}, { staleTime: 300_000 });
   const [editing, setEditing] = useState(false);
@@ -153,8 +158,8 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
   const target: AuthTarget | null = defaults.model || defaults.provider ? { provider: defaults.provider, model: defaults.model } : null;
   const check = useRpcQuery(authCheckRpc, { targets: target ? [target] : [] }, { enabled: target !== null, staleTime: 60_000 });
   const save = useRpcMutation(defaultsWriteRpc, {
-    invalidates: ["pi.overview", "pi.auth.check"],
-    success: "Saved the default model to settings.json",
+    invalidates: ["pi.overview", "pi.auth.check", "pi.settings.tools.read", "pi.settings.read", chatToolDefaultsRpc.name],
+    success: ({ refreshError }) => refreshError ? t("piDefaultsSavedWithRefreshError", { error: refreshError }) : t("piSessionDefaultsSaved"),
     onSuccess: () => setEditing(false),
   });
   const dirty = provider !== (defaults.provider ?? "") || model !== (defaults.model ?? "") || thinking !== (defaults.thinking ?? "");
@@ -167,18 +172,17 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
   const current = defaults.model ? `${defaults.provider ? `${defaults.provider}/` : ""}${defaults.model}` : "pi's built-in default";
   return (
     <Card>
-      <CardTitle icon="Sparkles" title="Default model" right={editing ? null : <Button small variant="outline" label="Change" onPress={() => setEditing(true)} />} />
+      <CardTitle icon="Sparkles" title={t("defaultModel")} right={editing ? null : <Button small variant="outline" label={t("change")} onPress={() => setEditing(true)} />} />
       <Row gap={8} wrap>
         <Txt mono size="md" weight="500">
           {current}
         </Txt>
-        {defaults.thinking ? <Badge label={`thinking ${defaults.thinking}`} /> : null}
+        {defaults.thinking ? <Badge label={t("thinkingValue", { value: defaults.thinking })} /> : null}
       </Row>
-      {check.data?.results[0] ? <AuthLine check={check.data.results[0]} forModel /> : check.isFetching ? <Spinner label="Checking the sign-in" /> : null}
+      {check.data?.results[0] ? <AuthLine check={check.data.results[0]} forModel /> : check.isFetching ? <Spinner label={t("checkingTheSignIn")} /> : null}
       {check.error ? <ErrorBox error={check.error} /> : null}
       <Txt size="xs" tone="muted">
-        New pi sessions and workflow steps without a model of their own use it.
-      </Txt>
+        {t("newPiSessionsAndWorkflowStepsWithout")}</Txt>
       {editing ? (
         <Stack gap={12} style={{ marginTop: 6 }}>
           <View style={{ alignSelf: "flex-start" }}>
@@ -186,7 +190,7 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
               small
               variant="secondary"
               icon="Wand"
-              label={`Use ${recommendedModel} · ${DEFAULT_THINKING}`}
+              label={t("useRecommendedModel", { model: recommendedModel, thinking: DEFAULT_THINKING })}
               onPress={() => {
                 setProvider(recommendedProvider);
                 setModel(recommendedModel);
@@ -196,14 +200,14 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
           </View>
           <Row gap={8} wrap align="flex-start">
             <View style={{ flexGrow: 1, flexBasis: 140 }}>
-              <Field label="Provider" value={provider} onChangeText={setProvider} placeholder={recommendedProvider} mono />
+              <Field label={t("provider")} value={provider} onChangeText={setProvider} placeholder={recommendedProvider} mono />
             </View>
             <View style={{ flexGrow: 2, flexBasis: 200 }}>
-              <Field label="Model" value={model} onChangeText={setModel} placeholder={recommendedModel} mono />
+              <Field label={t("model")} value={model} onChangeText={setModel} placeholder={recommendedModel} mono />
             </View>
           </Row>
-          <Chips label="Thinking" options={[{ label: "unset", value: "" }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level }))]} value={thinking} onChange={setThinking} />
-          <Field label="Search models" value={filter} onChangeText={setFilter} placeholder={`${models.data?.models.length ?? ""} models available`} />
+          <Chips label={t("thinking")} options={[{ label: t("unset"), value: "" }, ...THINKING_LEVELS.map((level) => ({ label: level, value: level }))]} value={thinking} onChange={setThinking} />
+          <Field label={t("searchModels")} value={filter} onChangeText={setFilter} placeholder={t("modelsAvailable", { count: models.data?.models.length ?? 0 })} />
           {models.data?.error ? <Notice>{models.data.error}</Notice> : null}
           {matches.length > 0 ? (
             <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, overflow: "hidden" }}>
@@ -218,7 +222,7 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
                   <Button
                     small
                     variant="ghost"
-                    label="Use"
+                    label={t("use")}
                     onPress={() => {
                       setProvider(m.provider);
                       setModel(m.id);
@@ -231,14 +235,14 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
           ) : null}
           <Row justify="flex-end">
             <Button
-              label="Cancel"
+              label={t("cancel")}
               variant="ghost"
               onPress={() => {
                 reset();
                 setEditing(false);
               }}
             />
-            <Button label="Save" variant="primary" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate({ provider, model, thinking })} />
+            <Button label={t("save")} variant="primary" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate({ provider, model, thinking })} />
           </Row>
         </Stack>
       ) : null}
@@ -267,6 +271,7 @@ function ActionRow({ icon, title, detail, action, last }: { icon: string; title:
 }
 
 function Maintenance({ overview }: { overview: Overview | undefined }) {
+  const { t } = usePiTranslation();
   const update = useRpcMutation(updateRpc, {
     invalidates: ["pi.overview", "ext.list", "ext.search", "pi.models", "wf.catalog"],
     success: (result) => (result.ok ? "Update finished" : null),
@@ -276,29 +281,29 @@ function Maintenance({ overview }: { overview: Overview | undefined }) {
   const busy = (target: string) => update.isPending && update.variables?.target === target;
   return (
     <Card>
-      <CardTitle icon="Wrench" title="Maintenance" />
+      <CardTitle icon="Wrench" title={t("maintenance")} />
       <Stack gap={0}>
         <ActionRow
           icon="Download"
           title="pi"
-          detail={overview?.pi.version ? `v${overview.pi.version} · running sessions keep their version until they restart` : "Update the pi binary"}
-          action={<Button small label="Update" busy={busy("self")} disabled={update.isPending} onPress={() => setConfirm("self")} />}
+          detail={overview?.pi.version ? `v${overview.pi.version} · running sessions keep their version until they restart` : t("updateThePiBinary")}
+          action={<Button small label={t("update")} busy={busy("self")} disabled={update.isPending} onPress={() => setConfirm("self")} />}
         />
-        <ActionRow icon="Puzzle" title="Extensions" detail="Update every installed package" action={<Button small label="Update" busy={busy("extensions")} disabled={update.isPending} onPress={() => run("extensions")} />} />
-        <ActionRow icon="RefreshCw" title="Model catalogs" detail="Refresh the providers' model lists" action={<Button small label="Refresh" busy={busy("models")} disabled={update.isPending} onPress={() => run("models")} />} />
-        <ActionRow icon="PackageCheck" title="Everything" detail="pi and all extensions" last action={<Button small label="Update all" busy={busy("all")} disabled={update.isPending} onPress={() => setConfirm("all")} />} />
+        <ActionRow icon="Puzzle" title={t("extensions")} detail={t("updateEveryInstalledPackage")} action={<Button small label={t("update")} busy={busy("extensions")} disabled={update.isPending} onPress={() => run("extensions")} />} />
+        <ActionRow icon="RefreshCw" title={t("modelCatalogs")} detail={t("refreshTheProvidersModelLists")} action={<Button small label={t("refresh")} busy={busy("models")} disabled={update.isPending} onPress={() => run("models")} />} />
+        <ActionRow icon="PackageCheck" title={t("everything")} detail={t("piAndAllExtensions")} last action={<Button small label={t("updateAll")} busy={busy("all")} disabled={update.isPending} onPress={() => setConfirm("all")} />} />
       </Stack>
       {update.data ? (
         <Stack gap={6}>
-          <Badge label={update.data.ok ? "finished" : `failed${update.data.code !== null ? ` (exit ${update.data.code})` : ""}`} tone={update.data.ok ? "success" : "danger"} />
+          <Badge label={update.data.ok ? t("finished2") : `failed${update.data.code !== null ? ` (exit ${update.data.code})` : ""}`} tone={update.data.ok ? "success" : "danger"} />
           {update.data.output ? <CodeBlock text={update.data.output} maxHeight={220} /> : null}
         </Stack>
       ) : null}
       <ConfirmModal
         open={confirm !== null}
-        title={confirm === "all" ? "Update pi and all extensions" : "Update pi"}
-        body="This replaces the pi binary on the daemon machine with the latest release. Workflow runs that are running keep the binary they started with."
-        confirmLabel="Update"
+        title={confirm === "all" ? t("updatePiAndAllExtensions") : t("updatePi")}
+        body={t("thisReplacesThePiBinaryOnThe")}
+        confirmLabel={t("update")}
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           if (confirm) run(confirm);
@@ -381,6 +386,7 @@ function Label({ children }: { children: string }) {
 }
 
 function Health({ cwd, onOpenMcp }: { cwd: string; onOpenMcp: () => void }) {
+  const { t } = usePiTranslation();
   const doctor = useRpcQuery(doctorRpc, { cwd: cwd || undefined }, { staleTime: 60_000 });
   const report = doctor.data?.report as DoctorReport | null | undefined;
   const problems = report?.problems ?? [];
@@ -403,11 +409,11 @@ function Health({ cwd, onOpenMcp }: { cwd: string; onOpenMcp: () => void }) {
   ];
   return (
     <Card>
-      <CardTitle icon="Stethoscope" title="Health" right={<Button
+      <CardTitle icon="Stethoscope" title={t("health")} right={<Button
             small
             variant="ghost"
             icon="RefreshCw"
-            label="Check"
+            label={t("check")}
             busy={doctor.isFetching || checks.isFetching}
             onPress={() => {
               void doctor.refetch();
@@ -416,14 +422,14 @@ function Health({ cwd, onOpenMcp }: { cwd: string; onOpenMcp: () => void }) {
           />
         }
       />
-      {doctor.isLoading ? <Spinner label="Running pi doctor" /> : null}
+      {doctor.isLoading ? <Spinner label={t("runningPiDoctor")} /> : null}
       {doctor.data?.error ? <ErrorBox error={doctor.data.error} /> : null}
       {report ? (
         <Stack gap={12}>
           <Row gap={6}>
             <StatusDot tone={report.ok ? "success" : "danger"} />
             <Txt size="sm" weight="600">
-              {report.ok ? "Healthy" : `${problems.length || "Some"} problem${problems.length === 1 ? "" : "s"}`}
+              {report.ok ? t("healthy") : `${problems.length || "Some"} problem${problems.length === 1 ? "" : "s"}`}
             </Txt>
             <Txt size="xs" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
               {[report.target, report.install?.method ? `installed by ${report.install.method}` : null].filter(Boolean).join(" · ")}
@@ -434,13 +440,12 @@ function Health({ cwd, onOpenMcp }: { cwd: string; onOpenMcp: () => void }) {
               {`• ${item.text}`}
             </Txt>
           ))}
-          {report.path?.shadowed ? <Notice>Another pi binary comes first on PATH.</Notice> : null}
+          {report.path?.shadowed ? <Notice>{t("anotherPiBinaryComesFirstOnPath")}</Notice> : null}
           <Stack gap={6}>
-            <Label>{checks.data ? `Providers · ${results.length - notReady.length} of ${results.length} ready` : "Providers"}</Label>
+            <Label>{checks.data ? `Providers · ${results.length - notReady.length} of ${results.length} ready` : t("providers")}</Label>
             {providers.length === 0 ? (
               <Txt size="sm" tone="muted">
-                No provider is signed in. Run /login in pi to sign in or save an API key.
-              </Txt>
+                {t("noProviderIsSignedInRunLogin")}</Txt>
             ) : null}
             <Row gap={6} wrap>
               {providers.map((provider, index) => {
@@ -463,8 +468,8 @@ function Health({ cwd, onOpenMcp }: { cwd: string; onOpenMcp: () => void }) {
           </Stack>
           <Stack gap={6}>
             <Row justify="space-between" gap={8}>
-              <Label>{`MCP servers · ${servers.filter((s) => s.enabled).length} of ${servers.length} on`}</Label>
-              <Button small variant="ghost" icon="ArrowRight" label="Manage" onPress={onOpenMcp} />
+              <Label>{t("enabledMcpCount", { enabled: servers.filter((s) => s.enabled).length, total: servers.length })}</Label>
+              <Button small variant="ghost" icon="ArrowRight" label={t("manage")} onPress={onOpenMcp} />
             </Row>
             <Row gap={6} wrap>
               {servers.map((server) => (
@@ -524,6 +529,7 @@ function UsageError({ usage }: { usage: ProviderUsage }) {
 }
 
 function Limits() {
+  const { t } = usePiTranslation();
   const [enabled, setEnabled] = useState(false);
   const usage = useRpcQuery(usageRpc, {}, { enabled, staleTime: 60_000 });
   const report = usage.data?.report as { providers?: ProviderUsage[] } | null | undefined;
@@ -531,21 +537,19 @@ function Limits() {
     <Card>
       <CardTitle
         icon="Gauge"
-        title="Subscription limits"
-        right={<Button small variant={enabled ? "ghost" : "outline"} icon={enabled ? "RefreshCw" : undefined} label={enabled ? "Refresh" : "Check"} busy={usage.isFetching} onPress={() => (enabled ? void usage.refetch() : setEnabled(true))} />}
+        title={t("subscriptionLimits")}
+        right={<Button small variant={enabled ? "ghost" : "outline"} icon={enabled ? "RefreshCw" : undefined} label={enabled ? t("refresh") : t("check")} busy={usage.isFetching} onPress={() => (enabled ? void usage.refetch() : setEnabled(true))} />}
       />
       {!enabled ? (
         <Txt size="sm" tone="muted">
-          Asks each provider pi is signed in to for its 5-hour, weekly, and billing-cycle limits.
-        </Txt>
+          {t("asksEachProviderPiIsSignedIn")}</Txt>
       ) : usage.isLoading ? (
-        <Spinner label="Asking the providers" />
+        <Spinner label={t("askingTheProviders")} />
       ) : usage.data?.error ? (
         <ErrorBox error={usage.data.error} />
       ) : report?.providers?.length === 0 ? (
         <Txt size="sm" tone="muted">
-          No sign-in reports limits. Run /login in pi for anthropic, openai-codex, cursor, xai, or google-antigravity.
-        </Txt>
+          {t("noSignInReportsLimitsRunLogin")}</Txt>
       ) : report?.providers ? (
         <Stack gap={14}>
           {report.providers.map((provider) => {
@@ -568,8 +572,7 @@ function Limits() {
                 {provider.error ? <UsageError usage={provider} /> : null}
                 {!provider.error && !provider.windows?.length ? (
                   <Txt size="xs" tone="muted">
-                    No limits reported.
-                  </Txt>
+                    {t("noLimitsReported")}</Txt>
                 ) : null}
                 {(provider.windows ?? []).map((limit, index) => {
                   const percent = limit.usedPercent ?? 0;
@@ -620,10 +623,10 @@ interface StatsReport {
 }
 
 const STATS_PERIODS = [
-  { label: "All time", value: "all" },
-  { label: "30 days", value: "30d" },
-  { label: "7 days", value: "7d" },
-  { label: "24 hours", value: "24h" },
+  { labelKey: "allTime", value: "all" },
+  { labelKey: "lastThirtyDays", value: "30d" },
+  { labelKey: "lastSevenDays", value: "7d" },
+  { labelKey: "lastTwentyFourHours", value: "24h" },
 ] as const;
 type StatsPeriod = (typeof STATS_PERIODS)[number]["value"];
 
@@ -636,31 +639,33 @@ function compactNumber(value: number | undefined): string {
 }
 
 function Stats({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const { theme, compact } = useUi();
   const [all, setAll] = useState(!cwd);
   const [period, setPeriod] = useState<StatsPeriod>("all");
   const since = period === "all" ? undefined : period;
   const stats = useRpcQuery(statsRpc, { cwd: cwd || undefined, all: all || !cwd, since }, { staleTime: 60_000 });
   const report = stats.data?.report as StatsReport | null | undefined;
-  const where = all || !cwd ? "Every pi session on this machine" : "pi sessions in this workspace";
-  const periodLabel = STATS_PERIODS.find((option) => option.value === period)?.label.toLowerCase();
+  const where = all || !cwd ? t("everyPiSessionOnThisMachine") : t("piSessionsInThisWorkspace");
+  const periods = STATS_PERIODS.map(({ labelKey, value }) => ({ label: t(labelKey), value }));
+  const periodLabel = periods.find((option) => option.value === period)?.label.toLowerCase();
   return (
     <Section
-      title="Usage"
+      title={t("usage")}
       description={since ? `${where}, last ${periodLabel}` : where}
       right={
         <Row gap={16} wrap style={{ flexShrink: 1 }}>
           {cwd ? (
             <Chips
               options={[
-                { label: "This workspace", value: "project" },
-                { label: "Everywhere", value: "all" },
+                { label: t("thisWorkspace"), value: "project" },
+                { label: t("everywhere"), value: "all" },
               ]}
               value={all ? "all" : "project"}
               onChange={(value) => setAll(value === "all")}
             />
           ) : null}
-          <Chips options={STATS_PERIODS} value={period} onChange={setPeriod} />
+          <Chips options={periods} value={period} onChange={setPeriod} />
         </Row>
       }
     >
@@ -669,24 +674,24 @@ function Stats({ cwd }: { cwd: string }) {
       {report ? (
         <Card>
           <Row gap={28} wrap>
-            <Figure label="Sessions" value={compactNumber(report.sessions)} />
-            <Figure label="Prompts" value={compactNumber(report.prompts)} />
-            <Figure label="Turns" value={compactNumber(report.assistantTurns)} />
-            <Figure label="Tokens" value={compactNumber(report.tokens?.total)} />
-            <Figure label="Cost" value={`$${(report.cost ?? 0).toFixed(2)}`} />
+            <Figure label={t("sessions")} value={compactNumber(report.sessions)} />
+            <Figure label={t("prompts")} value={compactNumber(report.prompts)} />
+            <Figure label={t("turns")} value={compactNumber(report.assistantTurns)} />
+            <Figure label={t("tokens")} value={compactNumber(report.tokens?.total)} />
+            <Figure label={t("cost")} value={`$${(report.cost ?? 0).toFixed(2)}`} />
           </Row>
           <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
           {report.sessions ? (
             <Stack gap={20}>
               <View style={{ flexDirection: compact ? "column" : "row", gap: compact ? 20 : 32 }}>
-                <Breakdown title="By model" rows={report.byModel ?? []} />
-                <Breakdown title="By provider" rows={report.byProvider ?? []} />
+                <Breakdown title={t("byModel")} rows={report.byModel ?? []} />
+                <Breakdown title={t("byProvider")} rows={report.byProvider ?? []} />
               </View>
               <Days days={report.byDay ?? []} since={report.since ?? null} />
             </Stack>
           ) : (
             <Txt size="sm" tone="muted">
-              {since ? "No pi sessions in this period. Choose a longer period." : "No pi sessions yet."}
+              {since ? t("noPiSessionsInThisPeriodChoose") : t("noPiSessionsYet")}
             </Txt>
           )}
         </Card>
@@ -745,6 +750,7 @@ function lastDays(since: string | null): string[] {
 const DAY_BAR_HEIGHT = 64;
 
 function Days({ days, since }: { days: StatsDay[]; since: string | null }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const byDate = new Map(days.map((day) => [day.date, day]));
   const keys = lastDays(since);
@@ -780,11 +786,10 @@ function Days({ days, since }: { days: StatsDay[]; since: string | null }) {
           {short(keys[0])}
         </Txt>
         <Txt size="xs" tone="muted">
-          Today
-        </Txt>
+          {t("today")}</Txt>
       </Row>
       <Txt size="xs" tone="muted">
-        {busiest ? `Busiest day: ${short(busiest.date)} · ${format(busiest)}` : "No sessions on these days."}
+        {busiest ? `Busiest day: ${short(busiest.date)} · ${format(busiest)}` : t("noSessionsOnTheseDays")}
       </Txt>
     </Stack>
   );
@@ -804,6 +809,7 @@ function Figure({ label, value }: { label: string; value: string }) {
 }
 
 function SettingsFile({ cwd }: { cwd: string }) {
+  const { t } = usePiTranslation();
   const [scope, setScope] = useState<ScopeName>("global");
   const [open, setOpen] = useState(false);
   const read = useRpcQuery(settingsReadRpc, { scope, cwd: cwd || undefined }, { enabled: open && (scope === "global" || Boolean(cwd)) });
@@ -812,7 +818,7 @@ function SettingsFile({ cwd }: { cwd: string }) {
   useEffect(() => {
     if (read.data) setText(read.data.text);
   }, [read.data]);
-  const write = useRpcMutation(settingsWriteRpc, { invalidates: ["pi.settings.read", "pi.overview", "pi.models"], success: "Saved settings.json" });
+  const write = useRpcMutation(settingsWriteRpc, { invalidates: ["pi.settings.read", "pi.settings.tools.read", "pi.overview", "pi.models", chatToolDefaultsRpc.name], success: "Saved settings.json" });
   const validate = (value: string) => {
     try {
       const parsed = JSON.parse(value) as unknown;
@@ -823,22 +829,21 @@ function SettingsFile({ cwd }: { cwd: string }) {
   };
   return (
     <Card>
-      <CardTitle icon="FileCog" title="settings.json" right={<Button small variant="outline" label={open ? "Close" : "Edit"} onPress={() => setOpen(!open)} />} />
+      <CardTitle icon="FileCog" title="settings.json" right={<Button small variant="outline" label={open ? t("close") : t("edit")} onPress={() => setOpen(!open)} />} />
       <Txt size="sm" tone="muted">
-        pi's global or workspace settings. pi reads them when a session starts or on /reload.
-      </Txt>
+        {t("piSGlobalOrWorkspaceSettingsPi")}</Txt>
       {open ? (
         <Stack gap={10}>
           <Chips
             options={[
-              { label: "Global", value: "global" as const },
-              { label: "This workspace", value: "project" as const },
+              { label: t("global"), value: "global" as const },
+              { label: t("thisWorkspace"), value: "project" as const },
             ]}
             value={scope}
             onChange={setScope}
           />
           {scope === "project" && !cwd ? (
-            <Notice tone="muted">Choose a workspace at the top to edit its .pi/settings.json.</Notice>
+            <Notice tone="muted">{t("chooseAWorkspaceAtTheTopTo")}</Notice>
           ) : read.isLoading ? (
             <Spinner />
           ) : read.data ? (
@@ -858,8 +863,8 @@ function SettingsFile({ cwd }: { cwd: string }) {
                 error={error}
               />
               <Row justify="flex-end">
-                <Button label="Revert" variant="ghost" disabled={text === read.data.text} onPress={() => setText(read.data?.text ?? "")} />
-                <Button label="Save" variant="primary" disabled={Boolean(error) || text === read.data.text} busy={write.isPending} onPress={() => write.mutate({ scope, cwd: cwd || undefined, text })} />
+                <Button label={t("revert")} variant="ghost" disabled={text === read.data.text} onPress={() => setText(read.data?.text ?? "")} />
+                <Button label={t("save")} variant="primary" disabled={Boolean(error) || text === read.data.text} busy={write.isPending} onPress={() => write.mutate({ scope, cwd: cwd || undefined, text })} />
               </Row>
             </Stack>
           ) : read.error ? (

@@ -1,4 +1,5 @@
 // A notice for a screen that needs an extension: install it, or turn it on, in one tap.
+import { usePiTranslation } from "./messages";
 import type { ReactNode } from "react";
 import { extensionsListRpc, extensionsRunRpc, type ExtensionInfo } from "../shared/contracts";
 import { useRpcMutation, useRpcQuery } from "./queries";
@@ -13,6 +14,7 @@ export function useExtension(name: string): { loading: boolean; ext: ExtensionIn
 }
 
 export function ExtensionGate({ name, children }: { name: string; children: ReactNode }) {
+  const { t } = usePiTranslation();
   const { loading, ext } = useExtension(name);
   const run = useRpcMutation(extensionsRunRpc, {
     invalidates: INVALIDATES,
@@ -29,7 +31,7 @@ export function ExtensionGate({ name, children }: { name: string; children: Reac
             small
             variant="primary"
             icon={ext ? "Power" : "Download"}
-            label={ext ? "Turn on" : "Install"}
+            label={ext ? t("turnOn") : t("install")}
             busy={run.isPending}
             onPress={() => run.mutate(ext ? { action: "enable", target: ext.reference, scope: "global" } : { action: "install", target: `marketplace:${name}`, scope: "global" })}
           />

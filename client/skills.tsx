@@ -1,13 +1,13 @@
 // The Skills tab: skills and prompt templates from every place pi reads them, in the order pi ranks
 // them. Turn one off (a `skills` or `prompts` settings entry, as `pi config` writes), edit it,
 // create one, or delete it. Skills and prompts of Claude plugins are managed in their plugin.
+import { usePiTranslation, type PiMessageKey } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { deferredConfigRpc, decide, type DeferredMode } from "../shared/deferred";
 import {
   NEW_SKILL_LOCATIONS,
-  SKILL_LOCATION_LABELS,
   promptCreateRpc,
   promptNameError,
   promptsRpc,
@@ -30,16 +30,26 @@ type ListKind = "skills" | "prompts";
 type Item = (Skill | Prompt) & { kind: ListKind };
 
 const GROUP_ORDER = ["other", "project", "project-agents", "agent", "agents-home", "claude-plugin"] as const;
-const PROMPT_LABELS: Record<Prompt["location"], string> = {
-  project: "Workspace .pi/prompts",
-  agent: "pi prompts",
-  "claude-plugin": "Claude plugins",
-  other: "Packages and settings",
+const SKILL_LOCATION_KEYS = {
+  "project": "workspacePiSkills",
+  "project-agents": "workspaceAgentsSkills",
+  "agent": "piSkills",
+  "agents-home": "sharedAgentsSkills",
+  "claude-plugin": "claudePlugins",
+  "other": "packagesAndSettings"
+} as const;
+
+const PROMPT_LABELS: Record<Prompt["location"], PiMessageKey> = {
+  project: "workspacePiPrompts",
+  agent: "piPrompts",
+  "claude-plugin": "claudePlugins",
+  other: "packagesAndSettings",
 };
 /** Rows shown per group before "Show all". */
 const PAGE = 40;
 
 export function SkillsTab({ cwd, onOpenPlugins }: { cwd: string; onOpenPlugins?: () => void }) {
+  const { t } = usePiTranslation();
   const [view, setView] = useState<ListKind>("skills");
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -60,8 +70,8 @@ export function SkillsTab({ cwd, onOpenPlugins }: { cwd: string; onOpenPlugins?:
       <Row gap={10} justify="space-between" wrap>
         <Chips
           options={[
-            { label: "Skills", value: "skills" as const },
-            { label: "Prompt templates", value: "prompts" as const },
+            { label: t("skills"), value: "skills" as const },
+            { label: t("promptTemplates"), value: "prompts" as const },
           ]}
           value={view}
           onChange={(next) => {
@@ -70,24 +80,24 @@ export function SkillsTab({ cwd, onOpenPlugins }: { cwd: string; onOpenPlugins?:
           }}
         />
         <Row gap={8}>
-          <IconButton icon="RefreshCw" label="Refresh" onPress={() => void (view === "skills" ? skills.refetch() : prompts.refetch())} />
-          <Button icon="Plus" variant="primary" label={view === "skills" ? "New skill" : "New prompt"} onPress={() => setCreating(true)} />
+          <IconButton icon="RefreshCw" label={t("refresh")} onPress={() => void (view === "skills" ? skills.refetch() : prompts.refetch())} />
+          <Button icon="Plus" variant="primary" label={view === "skills" ? t("newSkill") : t("newPrompt")} onPress={() => setCreating(true)} />
         </Row>
       </Row>
       <Txt size="sm" tone="muted">
         {view === "skills"
-          ? "Skills are instructions the model loads when a task needs them; /skill:name runs one. pi reads them from these folders, first one of a name wins."
-          : "Prompt templates are Markdown files that /name expands into a message. $1, $@, and $ARGUMENTS stand for what you type after the name."}
+          ? t("skillsAreInstructionsTheModelLoadsWhen")
+          : t("promptTemplatesAreMarkdownFilesThatName")}
       </Txt>
-      {cwd && trusted === false ? <Notice title="pi does not trust this workspace">{`It ignores the workspace's own ${view === "skills" ? "skills" : "prompts"} and settings until you trust it.`}</Notice> : null}
-      {view === "skills" && skills.data && !skills.data.skillCommands ? <Notice tone="muted">/skill:name commands are off (enableSkillCommands is false); the model still sees the skills.</Notice> : null}
+      {cwd && trusted === false ? <Notice title={t("piDoesNotTrustThisWorkspace")}>{`It ignores the workspace's own ${view === "skills" ? "skills" : "prompts"} and settings until you trust it.`}</Notice> : null}
+      {view === "skills" && skills.data && !skills.data.skillCommands ? <Notice tone="muted">{t("skillNameCommandsAreOffEnableskillcommandsIs")}</Notice> : null}
       {active.error ? <ErrorBox error={active.error} /> : null}
       {(view === "skills" ? skills.data?.warnings : prompts.data?.warnings)?.map((warning) => (
         <Notice key={warning} tone="muted">
           {warning}
         </Notice>
       ))}
-      {active.isLoading ? <Spinner label={view === "skills" ? "Finding skills" : "Finding prompt templates"} /> : null}
+      {active.isLoading ? <Spinner label={view === "skills" ? t("findingSkills") : t("findingPromptTemplates")} /> : null}
       {active.data ? (
         <>
           <Field value={query} onChangeText={setQuery} placeholder={`Search ${total} ${view === "skills" ? "skills" : "prompt templates"} · ${on} in use`} />
@@ -95,21 +105,21 @@ export function SkillsTab({ cwd, onOpenPlugins }: { cwd: string; onOpenPlugins?:
             <Card>
               <Empty
                 icon={query ? "SearchX" : view === "skills" ? "Sparkles" : "SquareSlash"}
-                title={query ? "Nothing matches" : view === "skills" ? "No skills yet" : "No prompt templates yet"}
-                body={query ? undefined : "Create one here, or install a Claude plugin that has some."}
+                title={query ? t("nothingMatches") : view === "skills" ? t("noSkillsYet") : t("noPromptTemplatesYet")}
+                body={query ? undefined : t("createOneHereOrInstallAClaude")}
               />
             </Card>
           ) : null}
           {GROUP_ORDER.map((location) => {
             const group = items.filter((item) => item.location === location);
             if (!group.length) return null;
-            const title = view === "skills" ? SKILL_LOCATION_LABELS[location] : PROMPT_LABELS[location as Prompt["location"]];
+            const title = t(view === "skills" ? SKILL_LOCATION_KEYS[location] : PROMPT_LABELS[location as Prompt["location"]]);
             const root = active.data!.roots.find((entry) => entry.location === location);
             return (
               <Group
                 key={location}
                 title={title}
-                description={location === "claude-plugin" ? "Installed by Claude plugins. Turn a plugin off or uninstall it under Claude plugins." : location === "other" ? "From pi packages and settings entries." : root ? shortPath(root.path) : undefined}
+                description={location === "claude-plugin" ? t("installedByClaudePluginsTurnAPlugin") : location === "other" ? t("fromPiPackagesAndSettingsEntries") : root ? shortPath(root.path) : undefined}
                 items={group}
                 cwd={cwd}
                 deferred={deferred}
@@ -151,6 +161,7 @@ function Group({
   byPlugin: boolean;
   onOpenPlugins?: () => void;
 }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -160,7 +171,7 @@ function Group({
     <Section
       title={`${title} · ${items.length}`}
       description={description}
-      right={byPlugin && onOpenPlugins ? <Button small variant="outline" icon="Store" label="Claude plugins" onPress={onOpenPlugins} /> : undefined}
+      right={byPlugin && onOpenPlugins ? <Button small variant="outline" icon="Store" label={t("claudePlugins")} onPress={onOpenPlugins} /> : undefined}
     >
       <Card padded={false} style={{ gap: 0 }}>
         {sorted.map((item, index) => {
@@ -172,7 +183,7 @@ function Group({
                   <Row gap={6}>
                     <Icon name="Package" size={13} color={theme.colors.foregroundMuted} />
                     <Txt size="xs" weight="600" tone="muted">
-                      {item.plugin ?? "Unknown plugin"}
+                      {item.plugin ?? t("unknownPlugin")}
                     </Txt>
                   </Row>
                 </View>
@@ -182,7 +193,7 @@ function Group({
           );
         })}
       </Card>
-      {items.length > PAGE && !all ? <Button small variant="ghost" label={`Show all ${items.length}`} onPress={() => setAll(true)} /> : null}
+      {items.length > PAGE && !all ? <Button small variant="ghost" label={t("showAllItems", { count: items.length })} onPress={() => setAll(true)} /> : null}
     </Section>
   );
 }
@@ -190,6 +201,7 @@ function Group({
 const MODE_TONES: Record<DeferredMode, "muted" | "accent" | "warning" | "danger"> = { on: "muted", names: "accent", deferred: "accent", user: "warning", off: "danger" };
 
 function ItemRow({ item, cwd, mode, expanded, onToggle }: { item: Item; cwd: string; mode: DeferredMode | null; expanded: boolean; onToggle: () => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const toggle = useRpcMutation(resourceToggleRpc, {
     invalidates: FILE_QUERIES,
@@ -217,10 +229,10 @@ function ItemRow({ item, cwd, mode, expanded, onToggle }: { item: Item; cwd: str
                   {prompt.argumentHint}
                 </Txt>
               ) : null}
-              {!item.enabled ? <Badge label={!item.toggleable && (item.location === "project" || item.location === "project-agents") ? "workspace not trusted" : "off"} tone={item.toggleable ? "muted" : "warning"} /> : null}
-              {item.shadowedBy ? <Badge label="overridden" tone="warning" /> : null}
-              {skill?.manualOnly ? <Badge label="manual only" /> : null}
-              {mode && mode !== "on" ? <Badge label={`deferred: ${mode}`} tone={MODE_TONES[mode]} /> : null}
+              {!item.enabled ? <Badge label={!item.toggleable && (item.location === "project" || item.location === "project-agents") ? t("workspaceNotTrusted") : t("off2")} tone={item.toggleable ? "muted" : "warning"} /> : null}
+              {item.shadowedBy ? <Badge label={t("overridden")} tone="warning" /> : null}
+              {skill?.manualOnly ? <Badge label={t("manualOnly")} /> : null}
+              {mode && mode !== "on" ? <Badge label={t("deferredMode", { mode })} tone={MODE_TONES[mode]} /> : null}
               {skill?.warnings.length ? <Badge label={`${skill.warnings.length} warning${skill.warnings.length > 1 ? "s" : ""}`} tone="warning" /> : null}
               {item.source ? <Badge label={item.source} /> : null}
             </Row>
@@ -246,6 +258,7 @@ function ItemRow({ item, cwd, mode, expanded, onToggle }: { item: Item; cwd: str
 }
 
 function ItemDetail({ item, cwd }: { item: Item; cwd: string }) {
+  const { t } = usePiTranslation();
   const read = useRpcQuery(resourceReadRpc, { cwd: cwd || undefined, path: item.path }, { staleTime: 5_000 });
   const [confirm, setConfirm] = useState(false);
   const remove = useRpcMutation(skillDeleteRpc, { invalidates: FILE_QUERIES, success: (result) => `Deleted ${shortPath(result.path)}`, onSuccess: () => setConfirm(false) });
@@ -259,7 +272,7 @@ function ItemDetail({ item, cwd }: { item: Item; cwd: string }) {
             {warning}
           </Notice>
         ))}
-        {item.shadowedBy ? <Notice tone="muted">{`pi uses ${shortPath(item.shadowedBy)} instead: it comes first and has the same name.`}</Notice> : null}
+        {item.shadowedBy ? <Notice tone="muted">{t("shadowedSkill", { path: shortPath(item.shadowedBy) })}</Notice> : null}
         {read.isLoading ? <Spinner /> : null}
         {read.error ? <ErrorBox error={read.error} /> : null}
         {read.data ? (
@@ -274,15 +287,15 @@ function ItemDetail({ item, cwd }: { item: Item; cwd: string }) {
         ) : null}
         {skill && item.editable ? (
           <Row justify="flex-end">
-            <Button small variant="ghost" icon="Trash2" label={directory ? "Delete skill folder" : "Delete skill"} onPress={() => setConfirm(true)} />
+            <Button small variant="ghost" icon="Trash2" label={directory ? t("deleteSkillFolder") : t("deleteSkill")} onPress={() => setConfirm(true)} />
           </Row>
         ) : null}
       </Stack>
       <ConfirmModal
         open={confirm}
-        title={`Delete ${item.name}?`}
+        title={t("deleteFileNamed", { name: item.name })}
         body={directory ? `This deletes ${shortPath(item.path.replace(/\/SKILL\.md$/, ""))} and everything in it.` : `This deletes ${shortPath(item.path)}.`}
-        confirmLabel="Delete"
+        confirmLabel={t("delete")}
         danger
         busy={remove.isPending}
         onConfirm={() => remove.mutate({ cwd: cwd || undefined, path: item.path })}
@@ -292,21 +305,22 @@ function ItemDetail({ item, cwd }: { item: Item; cwd: string }) {
   );
 }
 
-const NEW_LOCATION_LABELS: Record<NewSkillLocation, string> = {
-  agent: "pi (global)",
-  "agents-home": "~/.agents (shared)",
-  project: "Workspace .pi",
-  "project-agents": "Workspace .agents",
+const NEW_LOCATION_LABELS: Record<NewSkillLocation, PiMessageKey> = {
+  agent: "piGlobal",
+  "agents-home": "agentsShared",
+  project: "workspacePi",
+  "project-agents": "workspaceAgents",
 };
 
-const NEW_LOCATION_HELP: Record<NewSkillLocation, string> = {
-  agent: "In pi's agent directory. Every pi session sees it.",
-  "agents-home": "In ~/.agents/skills, which other coding agents read too.",
-  project: "In the workspace's .pi/skills. Only sessions here see it.",
-  "project-agents": "In the workspace's .agents/skills, which other coding agents read too. Commit it to share it.",
+const NEW_LOCATION_HELP: Record<NewSkillLocation, PiMessageKey> = {
+  agent: "inPiSAgentDirectoryEveryPi",
+  "agents-home": "inAgentsSkillsWhichOtherCodingAgents",
+  project: "inTheWorkspaceSPiSkillsOnly",
+  "project-agents": "inTheWorkspaceSAgentsSkillsWhich",
 };
 
 function NewSkill({ open, cwd, onClose }: { open: boolean; cwd: string; onClose: () => void }) {
+  const { t } = usePiTranslation();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
@@ -324,27 +338,27 @@ function NewSkill({ open, cwd, onClose }: { open: boolean; cwd: string; onClose:
   const nameError = name ? skillNameError(name) : null;
   const locations = NEW_SKILL_LOCATIONS.filter((value) => cwd || (value !== "project" && value !== "project-agents"));
   return (
-    <UiModal title="New skill" open={open} onClose={onClose}>
-      <Field label="Name" value={name} onChangeText={(value) => setName(value.trim())} placeholder="release-notes" mono error={nameError} hint="Lowercase letters, digits, and hyphens. /skill:name runs it." />
+    <UiModal title={t("newSkill")} open={open} onClose={onClose}>
+      <Field label={t("name")} value={name} onChangeText={(value) => setName(value.trim())} placeholder="release-notes" mono error={nameError} hint={t("lowercaseLettersDigitsAndHyphensSkillName")} />
       <Field
-        label="Description"
+        label={t("description")}
         value={description}
         onChangeText={setDescription}
         placeholder="Drafts release notes from merged pull requests. Use when asked for a changelog or release notes."
         multiline
         minHeight={70}
-        hint="The model reads this to decide when to load the skill: say what it does and when to use it."
+        hint={t("theModelReadsThisToDecideWhen")}
       />
-      <Chips label="Where" options={locations.map((value) => ({ label: NEW_LOCATION_LABELS[value], value }))} value={location} onChange={setLocation} />
+      <Chips label={t("where")} options={locations.map((value) => ({ label: t(NEW_LOCATION_LABELS[value]), value }))} value={location} onChange={setLocation} />
       <Txt size="xs" tone="muted">
-        {NEW_LOCATION_HELP[location]}
+        {t(NEW_LOCATION_HELP[location])}
       </Txt>
-      <Field label="Instructions" value={body} onChangeText={setBody} placeholder={"# Release notes\n\n1. List the pull requests merged since the last tag.\n2. …"} multiline mono minHeight={180} />
+      <Field label={t("instructions")} value={body} onChangeText={setBody} placeholder={"# Release notes\n\n1. List the pull requests merged since the last tag.\n2. …"} multiline mono minHeight={180} />
       {create.error ? <ErrorBox error={create.error} /> : null}
       <Row justify="flex-end">
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
+        <Button label={t("cancel")} variant="ghost" onPress={onClose} />
         <Button
-          label="Create skill"
+          label={t("createSkill")}
           variant="primary"
           busy={create.isPending}
           disabled={!name || Boolean(nameError) || !description.trim()}
@@ -356,6 +370,7 @@ function NewSkill({ open, cwd, onClose }: { open: boolean; cwd: string; onClose:
 }
 
 function NewPrompt({ open, cwd, onClose }: { open: boolean; cwd: string; onClose: () => void }) {
+  const { t } = usePiTranslation();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [hint, setHint] = useState("");
@@ -374,27 +389,27 @@ function NewPrompt({ open, cwd, onClose }: { open: boolean; cwd: string; onClose
   });
   const nameError = name ? promptNameError(name) : null;
   return (
-    <UiModal title="New prompt template" open={open} onClose={onClose}>
-      <Field label="Name" value={name} onChangeText={(value) => setName(value.trim())} placeholder="review" mono error={nameError} hint={name && !nameError ? `Runs as /${name}` : "The command name, without the slash."} />
-      <Field label="Description" value={description} onChangeText={setDescription} placeholder="Review the staged changes" />
-      <Field label="Argument hint" value={hint} onChangeText={setHint} placeholder="[focus area]" mono />
+    <UiModal title={t("newPromptTemplate")} open={open} onClose={onClose}>
+      <Field label={t("name")} value={name} onChangeText={(value) => setName(value.trim())} placeholder="review" mono error={nameError} hint={name && !nameError ? `Runs as /${name}` : t("theCommandNameWithoutTheSlash")} />
+      <Field label={t("description")} value={description} onChangeText={setDescription} placeholder="Review the staged changes" />
+      <Field label={t("argumentHint")} value={hint} onChangeText={setHint} placeholder="[focus area]" mono />
       {cwd ? (
         <Chips
-          label="Where"
+          label={t("where")}
           options={[
-            { label: "pi (global)", value: "agent" as const },
-            { label: "This workspace", value: "project" as const },
+            { label: t("piGlobal"), value: "agent" as const },
+            { label: t("thisWorkspace"), value: "project" as const },
           ]}
           value={location}
           onChange={setLocation}
         />
       ) : null}
-      <Field label="Template" value={body} onChangeText={setBody} placeholder={"Review the staged changes. Focus on $ARGUMENTS.\n\nList bugs first, then style."} multiline mono minHeight={160} hint="$1, $2 are arguments by position; $@ and $ARGUMENTS are all of them; ${1:-default} has a fallback." />
+      <Field label={t("template")} value={body} onChangeText={setBody} placeholder={"Review the staged changes. Focus on $ARGUMENTS.\n\nList bugs first, then style."} multiline mono minHeight={160} hint={t("promptArgumentSyntax")} />
       {create.error ? <ErrorBox error={create.error} /> : null}
       <Row justify="flex-end">
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
+        <Button label={t("cancel")} variant="ghost" onPress={onClose} />
         <Button
-          label="Create prompt"
+          label={t("createPrompt")}
           variant="primary"
           busy={create.isPending}
           disabled={!name || Boolean(nameError) || !body.trim()}

@@ -4,6 +4,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pluginSettings, type CommandResult, type PluginSettingsValues } from "../shared/contracts";
+import type { PaseoApi } from "./paseo";
 
 let settings: PluginSettingsValues = pluginSettings.schema.parse({});
 
@@ -44,6 +45,27 @@ function executable(file: string): boolean {
   } catch {
     return false;
   }
+}
+
+export async function syncPiProvider(
+  { piPath, previousPiPath }: { piPath: string; previousPiPath: string },
+  paseo: PaseoApi,
+): Promise<Record<string, never>> {
+  const configured = piPath.trim();
+  const binary = configured ? path.resolve(expandHome(configured)) : null;
+  if (binary && !executable(binary)) throw new Error(`Pi executable not found or not executable: ${binary}`);
+
+  const { config } = await paseo.config.get();
+  const override = config.providers?.pi?.command;
+  const command = Array.isArray(override) ? override : [];
+  const previous = previousPiPath.trim();
+  if (!binary && (!previous || command[0] !== path.resolve(expandHome(previous)))) return {};
+
+  const nextBinary = binary ?? (process.env.PI_COMMAND ?? process.env.PI_ACP_PI_COMMAND ?? "pi");
+  if (command[0] !== nextBinary) {
+    await paseo.config.patch({ providers: { pi: { command: [nextBinary, ...command.slice(1)] } } });
+  }
+  return {};
 }
 
 /** The first executable named `name` on PATH, or in the usual install directories. */

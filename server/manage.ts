@@ -47,11 +47,28 @@ export function settingsPath(scope: ScopeName, cwd?: string): string {
 }
 
 export async function readSettingsObject(scope: ScopeName, cwd?: string): Promise<Record<string, unknown>> {
-  const text = await readText(settingsPath(scope, cwd));
+  return readSettingsFile(settingsPath(scope, cwd));
+}
+
+export async function readSettingsFile(file: string): Promise<Record<string, unknown>> {
+  const text = await readText(file);
   if (!text?.trim()) return {};
   const value = JSON.parse(text) as unknown;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("settings.json is not a JSON object");
   return value as Record<string, unknown>;
+}
+
+const settingsWrites = new Map<string, Promise<void>>();
+
+export async function writeSettingsFile(file: string, nextValue: () => unknown | Promise<unknown>): Promise<void> {
+  const previous = settingsWrites.get(file) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => writeAtomic(file, prettyJson(await nextValue())));
+  settingsWrites.set(file, pending);
+  try {
+    await pending;
+  } finally {
+    if (settingsWrites.get(file) === pending) settingsWrites.delete(file);
+  }
 }
 
 // Overview ----------------------------------------------------------------------------------
@@ -140,22 +157,23 @@ export async function writeSettings({ scope, cwd, text }: RpcInput<typeof settin
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("settings.json must be a JSON object");
   const file = settingsPath(scope, cwd);
-  await writeAtomic(file, prettyJson(value));
+  await writeSettingsFile(file, () => value);
   modelCache = undefined;
   return { path: file };
 }
 
-export async function writeDefaults(input: RpcInput<typeof defaultsWriteRpc>): Promise<RpcOutput<typeof defaultsWriteRpc>> {
-  const file = settingsPath("global");
-  const settings = await readSettingsObject("global");
+export async function writeDefaults(input: RpcInput<typeof defaultsWriteRpc>, file = settingsPath("global")): Promise<RpcOutput<typeof defaultsWriteRpc>> {
   const keys = { provider: "defaultProvider", model: "defaultModel", thinking: "defaultThinkingLevel" } as const;
-  for (const [field, key] of Object.entries(keys) as [keyof typeof keys, string][]) {
-    const value = input[field];
-    if (value === undefined) continue;
-    if (value === null || value.trim() === "") delete settings[key];
-    else settings[key] = value.trim();
-  }
-  await writeAtomic(file, prettyJson(settings));
+  await writeSettingsFile(file, async () => {
+    const settings = await readSettingsFile(file);
+    for (const [field, key] of Object.entries(keys) as [keyof typeof keys, string][]) {
+      const value = input[field];
+      if (value === undefined) continue;
+      if (value === null || value.trim() === "") delete settings[key];
+      else settings[key] = value.trim();
+    }
+    return settings;
+  });
   return { path: file };
 }
 

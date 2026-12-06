@@ -1,5 +1,6 @@
 // One extension: its switch, description, docs, commands you can run from Paseo, config files,
 // and, for `deferred`, its rule manager.
+import { usePiTranslation, type PiMessageKey } from "./messages";
 import { openExternalUrl, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -24,27 +25,27 @@ import { DeferredManager } from "./deferred";
 import type { ManagerTab } from "./host";
 
 /** Extensions with a tab of their own. */
-const MANAGED_BY_TAB: Record<string, { tab: ManagerTab; label: string; icon: string; title: string; body: string }> = {
+const MANAGED_BY_TAB: Record<string, { tab: ManagerTab; labelKey: PiMessageKey; icon: string; titleKey: PiMessageKey; bodyKey: PiMessageKey }> = {
   "claude-marketplace": {
     tab: "plugins",
-    label: "Claude plugins",
+    labelKey: "claudePlugins",
     icon: "Store",
-    title: "Manage marketplaces and plugins",
-    body: "The Claude plugins tab adds marketplaces, installs plugins, and turns them on and off.",
+    titleKey: "manageMarketplacesAndPlugins",
+    bodyKey: "claudeTabHelp",
   },
   "subscription-router": {
     tab: "subscriptions",
-    label: "Subscriptions",
+    labelKey: "subscriptions",
     icon: "Gauge",
-    title: "Manage accounts and policies",
-    body: "The Subscriptions tab adds and removes accounts, shows their usage, and sets how requests pick an account, fall back, and use resets.",
+    titleKey: "manageAccountsAndPolicies",
+    bodyKey: "subscriptionsTabHelp",
   },
   "context-include": {
     tab: "context",
-    label: "Context",
+    labelKey: "context",
     icon: "ScrollText",
-    title: "See what it includes",
-    body: "The Context tab lists the @path lines of each context file and whether their files exist.",
+    titleKey: "seeWhatItIncludes",
+    bodyKey: "contextTabHelp",
   },
 };
 import { useRpcMutation, useRpcQuery } from "./queries";
@@ -84,6 +85,7 @@ export function ExtensionDetail({
   onBack: () => void;
   onNavigate?: (tab: ManagerTab) => void;
 }) {
+  const { t } = usePiTranslation();
   const manager = MANAGED_BY_TAB[ext.name];
   const { theme, compact } = useUi();
   const marketplace = ext.source.startsWith("marketplace:") ? ext.source.slice("marketplace:".length) : null;
@@ -92,7 +94,7 @@ export function ExtensionDetail({
     <Stack gap={24}>
       <Stack gap={12}>
         <Row gap={10} wrap>
-          <IconButton icon="ArrowLeft" label="Back to extensions" onPress={onBack} />
+          <IconButton icon="ArrowLeft" label={t("backToExtensions")} onPress={onBack} />
           <View style={{ width: 36, height: 36, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: tint(theme.colors.accent, 0.22) }}>
             <Icon name={ext.name === "deferred" ? "Layers" : ext.builtin ? "Box" : "Puzzle"} size={18} color={theme.colors.foreground} />
           </View>
@@ -101,7 +103,7 @@ export function ExtensionDetail({
               <Txt size="xl" weight="700">
                 {ext.name}
               </Txt>
-              {ext.builtin ? <Badge label="built-in" /> : null}
+              {ext.builtin ? <Badge label={t("builtIn")} /> : null}
               {info.data?.fields.Installed ? <Badge label={info.data.fields.Installed} /> : null}
             </Row>
             <Txt size="xs" tone="muted" mono numberOfLines={1}>
@@ -109,9 +111,9 @@ export function ExtensionDetail({
             </Txt>
           </Stack>
           <Row gap={10}>
-            {marketplace ? <Button small variant="outline" icon="BookOpen" label="Docs" onPress={() => void openExternalUrl(extensionDocsUrl(marketplace))} /> : null}
+            {marketplace ? <Button small variant="outline" icon="BookOpen" label={t("docs")} onPress={() => void openExternalUrl(extensionDocsUrl(marketplace))} /> : null}
             <Txt size="sm" tone="muted">
-              {ext.enabled ? "On" : "Off"}
+              {ext.enabled ? t("on") : t("off")}
             </Txt>
             <Switch value={ext.enabled} busy={busy} label={`${ext.enabled ? "Disable" : "Enable"} ${ext.name}`} onChange={onToggle} />
           </Row>
@@ -121,12 +123,12 @@ export function ExtensionDetail({
             {info.data.description}
           </Txt>
         ) : null}
-        {!ext.enabled ? <Notice tone="muted">This extension is off, so pi does not load it and its commands do not run.</Notice> : null}
+        {!ext.enabled ? <Notice tone="muted">{t("thisExtensionIsOffSoPiDoes")}</Notice> : null}
       </Stack>
       {ext.name === "deferred" ? <DeferredManager cwd={cwd} /> : null}
       {manager && onNavigate ? (
-        <Notice tone="muted" title={manager.title} action={<Button small variant="primary" icon={manager.icon} label={`Open ${manager.label}`} onPress={() => onNavigate(manager.tab)} />}>
-          {manager.body}
+        <Notice tone="muted" title={t(manager.titleKey)} action={<Button small variant="primary" icon={manager.icon} label={t("openNamed", { name: t(manager.labelKey) })} onPress={() => onNavigate(manager.tab)} />}>
+          {t(manager.bodyKey)}
         </Notice>
       ) : null}
       <Commands ext={ext} cwd={cwd} />
@@ -136,21 +138,22 @@ export function ExtensionDetail({
 }
 
 function Commands({ ext, cwd }: { ext: ExtensionInfo; cwd: string }) {
+  const { t } = usePiTranslation();
   const list = useRpcQuery(extensionCommandsRpc, { cwd: cwd || undefined }, { staleTime: 60_000, enabled: ext.enabled });
   const commands = (list.data?.commands ?? []).filter((command) => command.extension === ext.reference);
   const [open, setOpen] = useState<string | null>(null);
   if (!ext.enabled) return null;
   return (
     <Section
-      title="Commands"
-      description="Run the extension's slash commands here. Each runs in a temporary pi session in this workspace and asks its questions here. A command that starts an agent turn continues in a new pi agent."
-      right={<IconButton icon="RefreshCw" label="Refresh the commands" onPress={() => void list.refetch()} />}
+      title={t("commands")}
+      description={t("runTheExtensionSSlashCommandsHere")}
+      right={<IconButton icon="RefreshCw" label={t("refreshTheCommands")} onPress={() => void list.refetch()} />}
     >
-      {list.isLoading ? <Spinner label="Asking pi for its commands" /> : null}
+      {list.isLoading ? <Spinner label={t("askingPiForItsCommands")} /> : null}
       {list.data?.error ? <ErrorBox error={list.data.error} /> : null}
       {list.data && commands.length === 0 && !list.data.error ? (
         <Card>
-          <Empty icon="SquareSlash" title="No commands" body="This extension adds tools or behavior, not slash commands." />
+          <Empty icon="SquareSlash" title={t("noCommands")} body={t("thisExtensionAddsToolsOrBehaviorNot")} />
         </Card>
       ) : null}
       {commands.length ? (
@@ -165,6 +168,7 @@ function Commands({ ext, cwd }: { ext: ExtensionInfo; cwd: string }) {
 }
 
 function CommandRow({ command, cwd, first, expanded, onToggle }: { command: ExtensionCommand; cwd: string; first: boolean; expanded: boolean; onToggle: () => void }) {
+  const { t } = usePiTranslation();
   const { theme } = useUi();
   const [args, setArgs] = useState("");
   const [ranArgs, setRanArgs] = useState("");
@@ -213,9 +217,9 @@ function CommandRow({ command, cwd, first, expanded, onToggle }: { command: Exte
         <Stack gap={10} style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
           <Row gap={8} align="flex-start">
             <View style={{ flex: 1 }}>
-              <Field value={args} onChangeText={setArgs} placeholder="arguments" mono onSubmit={run} />
+              <Field value={args} onChangeText={setArgs} placeholder={t("arguments")} mono onSubmit={run} />
             </View>
-            <Button label="Run" variant="primary" icon="Play" busy={busy} onPress={run} />
+            <Button label={t("run")} variant="primary" icon="Play" busy={busy} onPress={run} />
           </Row>
           {start.error ? <ErrorBox error={start.error} /> : null}
           {answer.error ? <ErrorBox error={answer.error} /> : null}
@@ -256,6 +260,7 @@ function piAgentProvider(defaults: { provider: string | null; model: string | nu
 
 /** The plugin stopped the agent turn the command started; a new pi agent can run the command instead. */
 function AgentTurn({ command, args, cwd }: { command: string; args: string; cwd: string }) {
+  const { t } = usePiTranslation();
   const paseo = usePaseo();
   const { navigation } = useUi();
   const overview = useRpcQuery(overviewRpc, { cwd: cwd || undefined }, { staleTime: 30_000 });
@@ -266,7 +271,7 @@ function AgentTurn({ command, args, cwd }: { command: string; args: string; cwd:
     onSuccess: (agentId) => navigation?.openAgent({ agentId }),
   });
   if (create.isSuccess && !navigation) {
-    return <Notice tone="success" title="Created a pi agent">{`It runs ${prompt} in ${shortPath(cwd)}. Open it from that workspace's agents in Paseo.`}</Notice>;
+    return <Notice tone="success" title={t("createdAPiAgent")}>{`It runs ${prompt} in ${shortPath(cwd)}. Open it from that workspace's agents in Paseo.`}</Notice>;
   }
   const blocker = !cwd
     ? "Choose a workspace at the top of the screen to run it in a new pi agent."
@@ -277,21 +282,22 @@ function AgentTurn({ command, args, cwd }: { command: string; args: string; cwd:
     <Stack gap={8}>
       <Notice
         tone="warning"
-        title="The command started an agent turn"
-        action={blocker ? undefined : <Button small variant="primary" icon="Bot" label="Run in a new pi agent" busy={create.isPending} disabled={!provider} onPress={() => create.mutate()} />}
+        title={t("theCommandStartedAnAgentTurn")}
+        action={blocker ? undefined : <Button small variant="primary" icon="Bot" label={t("runInANewPiAgent")} busy={create.isPending} disabled={!provider} onPress={() => create.mutate()} />}
       >
         {`This temporary pi session has nobody to watch the turn, so it was stopped. ${blocker ?? `A new pi agent in ${shortPath(cwd)} runs ${prompt} as its first prompt.`}`}
       </Notice>
-      {create.error ? <ErrorBox error={create.error} title="Could not create the agent" /> : null}
+      {create.error ? <ErrorBox error={create.error} title={t("couldNotCreateTheAgent")} /> : null}
     </Stack>
   );
 }
 
 export function ConfigFiles({ name, cwd }: { name: string; cwd: string }) {
+  const { t } = usePiTranslation();
   const read = useRpcQuery(extensionConfigReadRpc, { name, cwd: cwd || undefined }, { staleTime: 10_000 });
   const files = read.data?.files ?? [];
   return (
-    <Section title="Config files" description={`ext/${name}.json in pi's agent directory, and in this workspace's .pi folder. Not every extension reads one; see its docs.`}>
+    <Section title={t("configFiles")} description={`ext/${name}.json in pi's agent directory, and in this workspace's .pi folder. Not every extension reads one; see its docs.`}>
       {read.isLoading ? <Spinner /> : null}
       {read.error ? <ErrorBox error={read.error} /> : null}
       {files.map((file) => (
@@ -302,6 +308,7 @@ export function ConfigFiles({ name, cwd }: { name: string; cwd: string }) {
 }
 
 function ConfigFile({ name, cwd, file }: { name: string; cwd: string; file: { scope: "global" | "project"; path: string; exists: boolean; text: string } }) {
+  const { t } = usePiTranslation();
   const [open, setOpen] = useState(file.exists);
   const [text, setText] = useState(file.text);
   const [error, setError] = useState<string | null>(null);
@@ -321,15 +328,15 @@ function ConfigFile({ name, cwd, file }: { name: string; cwd: string; file: { sc
         <Stack gap={0} style={{ flex: 1 }}>
           <Row gap={6}>
             <Txt size="sm" weight="600">
-              {file.scope === "global" ? "Global" : "This workspace"}
+              {file.scope === "global" ? t("global") : t("thisWorkspace")}
             </Txt>
-            <Badge label={file.exists ? "exists" : "no file"} tone={file.exists ? "success" : "muted"} />
+            <Badge label={file.exists ? t("exists") : t("noFile")} tone={file.exists ? "success" : "muted"} />
           </Row>
           <Txt size="xs" tone="muted" mono numberOfLines={1}>
             {file.path}
           </Txt>
         </Stack>
-        <Button small variant="outline" label={open ? "Close" : file.exists ? "Edit" : "Create"} onPress={() => setOpen(!open)} />
+        <Button small variant="outline" label={open ? t("close") : file.exists ? t("edit") : t("create")} onPress={() => setOpen(!open)} />
       </Row>
       {open ? (
         <Stack gap={8}>
@@ -346,8 +353,8 @@ function ConfigFile({ name, cwd, file }: { name: string; cwd: string; file: { sc
           />
           {write.error ? <ErrorBox error={write.error} /> : null}
           <Row justify="flex-end">
-            <Button label="Revert" variant="ghost" disabled={text === file.text} onPress={() => setText(file.text)} />
-            <Button label="Save" variant="primary" disabled={Boolean(error) || (file.exists && text === file.text)} busy={write.isPending} onPress={() => write.mutate({ name, scope: file.scope, cwd: cwd || undefined, text })} />
+            <Button label={t("revert")} variant="ghost" disabled={text === file.text} onPress={() => setText(file.text)} />
+            <Button label={t("save")} variant="primary" disabled={Boolean(error) || (file.exists && text === file.text)} busy={write.isPending} onPress={() => write.mutate({ name, scope: file.scope, cwd: cwd || undefined, text })} />
           </Row>
         </Stack>
       ) : null}
