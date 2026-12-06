@@ -1,5 +1,5 @@
 import { PI_BASIC_TOOL_NAMES, PI_PERMISSION_MODES } from "../shared/contracts";
-import { FOLLOW_UP_DIR, FOLLOW_UP_ID_PATTERN, FOLLOW_UP_TURN } from "../shared/chat-follow-ups";
+import { FOLLOW_UP_DIR, FOLLOW_UP_ID_PATTERN, FOLLOW_UP_TURN, STEERING_DIR } from "../shared/chat-follow-ups";
 
 // The launch wrap also sees helper processes belonging to the session. Only Pi RPC receives the extension.
 export const chatPolicyLauncherSource = `
@@ -28,6 +28,7 @@ const basicTools = ${JSON.stringify(PI_BASIC_TOOL_NAMES)};
 const permissionModes = new Set(${JSON.stringify(PI_PERMISSION_MODES)});
 const readOnlyTools = new Set(["read", "grep", "find", "ls"]);
 const followUpDirectory = join(directory, ${JSON.stringify(FOLLOW_UP_DIR)});
+const steeringDirectory = join(directory, ${JSON.stringify(STEERING_DIR)});
 const followUpTurnFile = join(directory, ${JSON.stringify(FOLLOW_UP_TURN)});
 const followUpId = ${FOLLOW_UP_ID_PATTERN};
 
@@ -49,7 +50,7 @@ export default function paseoChatPolicy(pi) {
     configuredMode = permissionModes.has(setting) ? setting : "auto";
     const defaults = basicTools.filter((name) => availableNames.has(name));
     const selected = defaults.filter((name) => baseline.has(name));
-    const snapshot = JSON.stringify({ available: defaults, selected, permissionMode: configuredMode, followUps: true });
+    const snapshot = JSON.stringify({ available: defaults, selected, permissionMode: configuredMode, followUps: true, queuedSteering: true });
     if (snapshot !== lastSnapshot) {
       try {
         writeFileSync(defaultsFile + ".tmp", snapshot, { mode: 0o600 });
@@ -107,23 +108,27 @@ export default function paseoChatPolicy(pi) {
     }
   }
 
-  pi.on("before_agent_start", openFollowUps);
-  pi.on("turn_start", openFollowUps);
+  let steeringHandedOff = false;
+  function startTurn() {
+    steeringHandedOff = false;
+    openFollowUps();
+  }
+
+  pi.on("before_agent_start", startTurn);
+  pi.on("turn_start", startTurn);
   pi.on("agent_settled", closeFollowUps);
-  pi.on("agent_before_settle", (event) => {
-    closeFollowUps();
-    if (event.outcome !== "completed") return;
+  function deliverNext(queue, delivery) {
     let files;
     try {
-      files = readdirSync(followUpDirectory).sort();
+      files = readdirSync(queue).sort();
     } catch (error) {
-      if (error.code === "ENOENT") return;
+      if (error.code === "ENOENT") return false;
       throw error;
     }
-    // Leave later messages removable until the next Pi response finishes.
+    // Leave later messages on disk so the user can still delete them.
     for (const file of files) {
       if (!file.endsWith(".json") || !followUpId.test(file.slice(0, -5))) continue;
-      const path = join(followUpDirectory, file);
+      const path = join(queue, file);
       let text;
       try {
         ({ text } = JSON.parse(readFileSync(path, "utf8")));
@@ -132,9 +137,20 @@ export default function paseoChatPolicy(pi) {
         if (error.code === "ENOENT") continue;
         throw error;
       }
-      pi.sendUserMessage(text, { deliverAs: "followUp" });
-      break;
+      pi.sendUserMessage(text, { deliverAs: delivery });
+      return true;
     }
+    return false;
+  }
+
+  pi.on("turn_end", (event) => {
+    if (event.outcome === "completed") steeringHandedOff = deliverNext(steeringDirectory, "steer");
+  });
+  pi.on("agent_before_settle", (event) => {
+    closeFollowUps();
+    if (event.outcome !== "completed" || steeringHandedOff) return;
+    // Catch steering admitted between the final turn boundary and closing admission.
+    if (!deliverNext(steeringDirectory, "steer")) deliverNext(followUpDirectory, "followUp");
   });
 
   pi.on("tool_call", async (event, ctx) => {

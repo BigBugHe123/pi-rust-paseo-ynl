@@ -22,6 +22,7 @@ import {
 } from "../shared/contracts";
 import { CommandDialogModal } from "./command-dialog";
 import { DeferredManager } from "./deferred";
+import { SubagentsManager } from "./subagents";
 import type { ManagerTab } from "./host";
 
 /** Extensions with a tab of their own. */
@@ -126,13 +127,14 @@ export function ExtensionDetail({
         {!ext.enabled ? <Notice tone="muted">{t("thisExtensionIsOffSoPiDoes")}</Notice> : null}
       </Stack>
       {ext.name === "deferred" ? <DeferredManager cwd={cwd} /> : null}
+      {ext.name === "subagents" ? <SubagentsManager cwd={cwd} configFiles={(directory) => <ConfigFiles name="subagents" cwd={directory} />} /> : null}
       {manager && onNavigate ? (
         <Notice tone="muted" title={t(manager.titleKey)} action={<Button small variant="primary" icon={manager.icon} label={t("openNamed", { name: t(manager.labelKey) })} onPress={() => onNavigate(manager.tab)} />}>
           {t(manager.bodyKey)}
         </Notice>
       ) : null}
       <Commands ext={ext} cwd={cwd} />
-      <ConfigFiles name={marketplace ?? ext.name} cwd={cwd} />
+      {ext.name !== "subagents" ? <ConfigFiles name={marketplace ?? ext.name} cwd={cwd} /> : null}
     </Stack>
   );
 }

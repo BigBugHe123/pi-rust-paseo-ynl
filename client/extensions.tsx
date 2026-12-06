@@ -70,6 +70,8 @@ export function ExtensionsTab({ cwd, onNavigate }: { cwd: string; onNavigate?: (
   const busyTarget = run.isPending ? run.variables?.target : undefined;
   const [selected, setSelected] = useState<string | null>(null);
   const list = useRpcQuery(extensionsListRpc, { scope, cwd: cwd || undefined }, { staleTime: 10_000, enabled: Boolean(selected) });
+  const globalList = useRpcQuery(extensionsListRpc, { scope: "global", cwd: cwd || undefined }, { staleTime: 10_000, enabled: !selected });
+  const subagents = globalList.data?.extensions.find((ext) => ext.name === "subagents");
   const selectedExt = selected ? list.data?.extensions.find((ext) => ext.reference === selected) : undefined;
   if (selected && selectedExt) {
     return (
@@ -94,7 +96,15 @@ export function ExtensionsTab({ cwd, onNavigate }: { cwd: string; onNavigate?: (
           value={scope}
           onChange={setScope}
         />
-        {scope === "project" && cwd ? <WorkspaceChip dir={cwd} /> : <Txt size="xs" tone="muted">~/.pi/agent/settings.json</Txt>}
+        <Row gap={8} wrap>
+          {scope === "project" && cwd ? <WorkspaceChip dir={cwd} /> : <Txt size="xs" tone="muted">~/.pi/agent/settings.json</Txt>}
+          {subagents ? (
+            <Button small variant="outline" icon="Users" label={t("manageNamed", { name: t("subagents") })} onPress={() => {
+              setScope("global");
+              setSelected(subagents.reference);
+            }} />
+          ) : null}
+        </Row>
       </Row>
       {scope === "project" ? (
         cwd ? (

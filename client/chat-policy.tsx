@@ -1,7 +1,10 @@
-import { useRef, useState } from "react";
-import { useAgent, useComposer, usePaseo, useRpc } from "@getpaseo/plugin/client";
-import { Action, Modal, Select, SettingsAction, SettingsCard, SettingsRow, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import { addFollowUpRpc, listFollowUpsRpc, removeFollowUpRpc } from "../shared/chat-follow-ups";
+import { useEffect, useRef, useState } from "react";
+import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import { useAgent, useComposer, usePaseo, useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
+import { Action, Modal, ScrollView, Select, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
+import { View } from "react-native";
+import { useMutationState } from "@tanstack/react-query";
+import { addFollowUpRpc, listFollowUpsRpc, removeFollowUpRpc, type PendingDelivery } from "../shared/chat-follow-ups";
 import {
   CHAT_AGENT_ID,
   CHAT_TOOL_POLICY,
@@ -13,6 +16,7 @@ import {
 import { PI_PERMISSION_MODES, type PiPermissionMode } from "../shared/contracts";
 import { usePiTranslation, type PiMessageKey } from "./messages";
 import { useRpcMutation, useRpcQuery } from "./queries";
+import { Badge, Button, Card, IconButton, Stack, Txt, UiProvider } from "./ui";
 
 const PERMISSIONS: Record<PiPermissionMode, PiMessageKey> = {
   auto: "piApprovalAuto",
@@ -124,102 +128,180 @@ export function ChatPermissionControl() {
 }
 
 const SEND_ACTIONS = {
-  steer: { icon: "CornerDownRight", title: "piChatSteerText" },
-  followUp: { icon: "ListPlus", title: "piChatFollowUpText" },
-  queue: { icon: "Clock", title: "piChatQueueText" },
+  followUp: { icon: "ListPlus", title: "piChatFollowUpText", tone: "accent", variant: "secondary" },
+  steer: { icon: "CornerDownRight", title: "piChatSteerText", tone: "warning", variant: "warning" },
 } as const;
 
-type SendBehavior = keyof typeof SEND_ACTIONS;
-
-function ChatContinuedSend({ behavior }: { behavior: SendBehavior }) {
+export function ChatSendControl({ theme, layout }: PluginHostProps) {
   const composer = useComposer();
   const id = agentIdForComposer(composer);
-  return composer.agent.provider === "pi" && id ? <ContinuedSend id={id} behavior={behavior} /> : null;
-}
-
-function ContinuedSend({ id, behavior }: { id: string; behavior: SendBehavior }) {
-  const { t } = usePiTranslation();
-  const paseo = usePaseo();
-  const composer = useComposer();
-  const latest = useRef(composer);
-  latest.current = composer;
-  const append = useRpcMutation(addFollowUpRpc, { invalidates: [listFollowUpsRpc.name], toastErrors: false });
-  const running = useAgent(id, (agent) => agent.status === "running");
-  const defaults = useRpcQuery(chatToolDefaultsRpc, { agentId: id }, { enabled: behavior === "followUp" && running === true });
-  if (!running || (behavior === "followUp" && !defaults.data?.followUps)) return null;
-  const { icon, title } = SEND_ACTIONS[behavior];
+  if (composer.agent.provider !== "pi" || !id) return null;
   return (
-    <Action
-      icon={icon}
-      title={t(title)}
-      disabled={!composer.prompt.trim()}
-      onPress={async () => {
-        const text = latest.current.prompt;
-        if (!text.trim()) return;
-        if (behavior === "followUp") {
-          const result = await append.mutateAsync({ agentId: id, text });
-          if (!result.added) throw new Error(t("piChatFollowUpUnavailable"));
-        } else {
-          await paseo.agents.ref(id).send(text, { activeTurnBehavior: behavior });
-        }
-        if (latest.current.prompt === text) latest.current.setPrompt("");
-      }}
-    />
+    <UiProvider theme={theme} compact={layout.compact}>
+      <SendOptions key={id} id={id} compact={layout.compact} />
+    </UiProvider>
   );
 }
 
-export function ChatSteerControl() {
-  return <ChatContinuedSend behavior="steer" />;
-}
+type SendDelivery = PendingDelivery | "queue";
 
-export function ChatFollowUpControl() {
-  return <ChatContinuedSend behavior="followUp" />;
-}
-
-export function ChatQueueControl() {
-  return <ChatContinuedSend behavior="queue" />;
-}
-
-export function ChatPendingFollowUpsControl() {
-  const composer = useComposer();
-  const id = agentIdForComposer(composer);
-  return composer.agent.provider === "pi" && id ? <PendingFollowUps id={id} /> : null;
-}
-
-function PendingFollowUps({ id }: { id: string }) {
-  const { t } = usePiTranslation();
-  const toast = useToast();
+function SendOptions({ id, compact }: { id: string; compact: boolean }) {
   const [open, setOpen] = useState(false);
+  const [activeDelivery, setActiveDelivery] = useState<SendDelivery | null>(null);
+  const { t } = usePiTranslation();
+  const paseo = usePaseo();
+  const toast = useToast();
+  const composer = useComposer();
+  const latest = useRef(composer);
+  latest.current = composer;
+  const submitting = useRef(false);
+  const pending = useRpcMutation(addFollowUpRpc, { invalidates: [listFollowUpsRpc.name] });
   const running = useAgent(id, (agent) => agent.status === "running");
-  const pending = useRpcQuery(listFollowUpsRpc, { agentId: id }, {
-    refetchInterval: (query) => running || open || query.state.data?.length ? 750 : false,
-  });
-  const remove = useRpcMutation(removeFollowUpRpc, {
-    invalidates: [listFollowUpsRpc.name],
-    onSuccess: ({ removed }) => { if (!removed) toast.error(t("piChatFollowUpNoLongerPending")); },
-  });
-  const messages = pending.data ?? [];
-  if (!messages.length && !open) return null;
+  const hasDraft = Boolean(composer.prompt.trim());
+
+  async function send(delivery: SendDelivery) {
+    const text = latest.current.prompt;
+    if (!running || submitting.current || !text.trim()) return;
+    submitting.current = true;
+    setActiveDelivery(delivery);
+    try {
+      if (delivery === "queue") {
+        await paseo.agents.ref(id).send(text, { activeTurnBehavior: "queue" });
+      } else {
+        const result = await pending.mutateAsync({ agentId: id, text, delivery });
+        if (!result.added) {
+          toast.error(t(result.reason === "runtime" ? "piChatSteerRuntimeUnavailable" :
+            delivery === "steer" ? "piChatSteerUnavailable" : "piChatFollowUpUnavailable"));
+          return;
+        }
+      }
+      if (latest.current.prompt === text) latest.current.setPrompt("");
+    } catch (error) {
+      if (delivery === "queue") toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      submitting.current = false;
+      setActiveDelivery(null);
+    }
+  }
+
   return (
     <>
-      {messages.length ? (
-        <Action icon="List" title={t("piChatPendingFollowUps", { count: messages.length })} onPress={() => setOpen(true)} />
-      ) : null}
-      <Modal title={t("piChatPendingFollowUps", { count: messages.length })} open={open} onOpenChange={setOpen}>
-        <Modal.Content>
-          <SettingsCard>
-            {messages.length ? messages.map(({ id: messageId, text }) => (
-              <SettingsAction
-                key={messageId}
-                label={text}
-                actionLabel={t("piChatRemoveFollowUp")}
-                disabled={remove.isPending}
-                onPress={() => remove.mutate({ agentId: id, id: messageId })}
+      {running && hasDraft ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+          {(["queue", "followUp", "steer"] as const).map((delivery) => {
+            const action = delivery === "queue"
+              ? { icon: "ListEnd", title: "piChatQueueText", variant: "outline" } as const
+              : SEND_ACTIONS[delivery];
+            return (
+              <Button
+                key={delivery}
+                icon={compact ? undefined : action.icon}
+                label={t(action.title)}
+                variant={action.variant}
+                small
+                busy={activeDelivery === delivery}
+                disabled={activeDelivery !== null}
+                onPress={() => void send(delivery)}
               />
-            )) : <SettingsRow label={t("piChatNoFollowUps")} />}
-          </SettingsCard>
+            );
+          })}
+        </View>
+      ) : null}
+      <Action icon="Clock" title={t("piChatPendingMessages")} onPress={() => setOpen(true)} />
+      <Modal title={t("piChatPendingMessages")} open={open} onOpenChange={setOpen}>
+        <Modal.Content>
+          {open ? <PendingMessages id={id} compact={compact} /> : null}
         </Modal.Content>
       </Modal>
     </>
+  );
+}
+
+function PendingMessages({ id, compact }: { id: string; compact: boolean }) {
+  const { t } = usePiTranslation();
+  const toast = useToast();
+  const running = useAgent(id, (agent) => agent.status === "running");
+  const pending = useRpcQuery(listFollowUpsRpc, { agentId: id }, {
+    refetchInterval: (query) => running || query.state.data?.length ? 500 : false,
+  });
+  const remove = useRpcMutation(removeFollowUpRpc, {
+    invalidates: [listFollowUpsRpc.name],
+    onSuccess: ({ removed }) => { if (!removed) toast.error(t("piChatPendingMessageGone")); },
+  });
+  const attempts = useMutationState({
+    filters: { mutationKey: [addFollowUpRpc.name], exact: true },
+    select: (mutation) => ({
+      // This key belongs to addFollowUpRpc and its input and output schemas.
+      input: mutation.state.variables as RpcInput<typeof addFollowUpRpc> | undefined,
+      result: mutation.state.data as RpcOutput<typeof addFollowUpRpc> | undefined,
+      status: mutation.state.status,
+      submittedAt: mutation.state.submittedAt,
+    }),
+  });
+  const recent = attempts.findLast(({ input }) => input?.agentId === id && input.delivery === "steer");
+  const messages = pending.data ?? [];
+  const [hiddenReceipt, setHiddenReceipt] = useState<number>();
+  const acknowledged = recent?.status === "success" && recent.result?.added;
+  const settled = recent?.status === "success" || recent?.status === "error";
+  const receiptId = settled ? recent.submittedAt : undefined;
+  const receiptLabel = recent?.status === "pending" ? "piChatSteerSubmitting"
+    : acknowledged ? "piChatSteerAccepted"
+    : recent?.result?.reason === "runtime" ? "piChatSteerRuntimeUnavailable"
+    : "piChatSteerUnavailable";
+  useEffect(() => {
+    if (receiptId === undefined) return;
+    const timer = setTimeout(() => setHiddenReceipt(receiptId), 6000);
+    return () => clearTimeout(timer);
+  }, [receiptId]);
+  const showReceipt =
+    Boolean(recent?.input && (recent.status === "pending" || (settled && hiddenReceipt !== receiptId))) &&
+    !messages.some((message) => message.id === recent?.result?.id);
+  if (!messages.length && !showReceipt) {
+    return <Txt size="sm" tone="muted">{t(pending.isLoading ? "piChatPendingLoading" : pending.isError ? "piChatPendingLoadFailed" : "piChatNoFollowUps")}</Txt>;
+  }
+
+  return (
+    <View testID="pi-pending-messages" style={{ flexShrink: 1000, minHeight: 0, maxHeight: compact ? 136 : 216 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        <Stack gap={6}>
+          {showReceipt && recent?.input ? (
+            <Card style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
+              <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Badge
+                  label={t(settled && !acknowledged ? "piChatSteerFailed" : receiptLabel)}
+                  tone={settled && !acknowledged ? "danger" : "warning"}
+                  icon={SEND_ACTIONS.steer.icon}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Txt size="sm" numberOfLines={2}>
+                    {settled && !acknowledged ? t(receiptLabel) : recent.input.text}
+                  </Txt>
+                </View>
+              </View>
+            </Card>
+          ) : null}
+          {messages.map(({ id: messageId, text, delivery = "followUp" }) => {
+            const action = SEND_ACTIONS[delivery];
+            return (
+              <Card key={messageId} style={{ paddingHorizontal: 10, paddingVertical: 3 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Badge label={t(action.title)} tone={action.tone} icon={action.icon} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Txt size="sm" numberOfLines={2}>{text}</Txt>
+                  </View>
+                  <IconButton
+                    icon="Trash2"
+                    tone="danger"
+                    label={t("piChatRemovePendingMessage", { type: t(action.title) })}
+                    disabled={remove.isPending}
+                    onPress={() => remove.mutate({ agentId: id, id: messageId, delivery })}
+                  />
+                </View>
+              </Card>
+            );
+          })}
+        </Stack>
+      </ScrollView>
+    </View>
   );
 }

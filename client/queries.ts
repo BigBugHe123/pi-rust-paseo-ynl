@@ -37,6 +37,7 @@ export function useRpcMutation<I extends ZodType, O extends ZodType>(
   const client = useQueryClient();
   const toast = useToast();
   return useMutation<ZodOutput<O>, Error, PluginRpcWire<ZodInput<I>>>({
+    mutationKey: [contract.name],
     mutationFn: (input) => call(input),
     onSuccess: (result, input) => {
       for (const name of options.invalidates ?? []) void client.invalidateQueries({ queryKey: [name] });

@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
-import { FOLLOW_UP_TURN } from "../shared/chat-follow-ups";
+import { FOLLOW_UP_TURN, type PendingDelivery } from "../shared/chat-follow-ups";
 import {
   CHAT_AGENT_ID,
   CHAT_TOOL_POLICY,
@@ -92,16 +92,21 @@ export class ChatToolPolicyRuntime {
     return listFollowUps(this.directory(agentId));
   }
 
-  async addFollowUp(agentId: string, text: string, paseo: PaseoApi) {
+  async addFollowUp(agentId: string, text: string, delivery: PendingDelivery, paseo: PaseoApi) {
+    const directory = this.directory(agentId);
+    if (delivery === "steer") {
+      const defaults = ChatToolDefaultsSchema.safeParse(await readJson(path.join(directory, "defaults.json")));
+      if (!defaults.success || !defaults.data.queuedSteering) return { added: false, reason: "runtime" as const };
+    }
     const ref = paseo.agents.ref(agentId);
     await ref.refresh();
     const agent = ref.current();
     if (agent?.provider !== "pi" || agent.status !== "running") return { added: false };
-    return addFollowUp(this.directory(agentId), text);
+    return addFollowUp(directory, text, delivery);
   }
 
-  async removeFollowUp(agentId: string, id: string) {
-    return removeFollowUp(this.directory(agentId), id);
+  async removeFollowUp(agentId: string, id: string, delivery: PendingDelivery) {
+    return removeFollowUp(this.directory(agentId), id, delivery);
   }
 
   private async writeScripts(): Promise<void> {

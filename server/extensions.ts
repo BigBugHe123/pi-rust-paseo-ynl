@@ -20,6 +20,7 @@ import type {
 import { canonicalMode, DEFERRED_KINDS, type deferredConfigRpc, type deferredOptionsRpc, type deferredSetRpc, type Rule } from "../shared/deferred";
 import { prettyJson, readJson, readText, writeAtomic } from "./fsutil";
 import { readSettingsObject, settingsPath } from "./manage";
+import { mainCheckoutDir } from "./mcp";
 import { agentDir, projectDir } from "./pi";
 import { type PiRpc, withPiRpc } from "./rpc";
 import { projectTrusted } from "./trust";
@@ -309,7 +310,13 @@ export async function readExtensionConfig({ name, cwd }: RpcInput<typeof extensi
   for (const scope of cwd ? (["global", "project"] as const) : (["global"] as const)) {
     const file = configPath(name, scope, cwd);
     const text = await readText(file);
-    files.push({ scope, path: file, exists: text !== null, text: text ?? "{}\n" });
+    const main = text === null && scope === "project" && cwd && name === "subagents" ? mainCheckoutDir(cwd) : null;
+    const sharedFile = main ? configPath(name, scope, main) : undefined;
+    const sharedText = sharedFile ? await readText(sharedFile) : null;
+    files.push({
+      scope, path: file, exists: text !== null, text: text ?? sharedText ?? "{}\n",
+      inheritedFrom: sharedText === null ? undefined : sharedFile,
+    });
   }
   return { files };
 }

@@ -36,7 +36,7 @@ export function globalMcpConfig(): string {
 }
 
 /** The main checkout's directory for `cwd` in a linked git worktree, as pi finds it. */
-function mainCheckoutDir(cwd: string): string | null {
+export function mainCheckoutDir(cwd: string): string | null {
   let root = path.resolve(cwd);
   while (!existsSync(path.join(root, ".git"))) {
     const parent = path.dirname(root);

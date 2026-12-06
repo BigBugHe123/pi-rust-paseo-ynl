@@ -202,7 +202,7 @@ export function Card({
   );
 }
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "danger" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "outline" | "danger" | "warning" | "ghost";
 
 export function Button({
   label,
@@ -225,8 +225,8 @@ export function Button({
 }) {
   const { theme } = useUi();
   const c = theme.colors;
-  const background = { primary: c.accent, secondary: c.surface2, outline: "transparent", danger: tint(c.statusDanger), ghost: "transparent" }[variant];
-  const foreground = { primary: c.accentForeground, secondary: c.foreground, outline: c.foreground, danger: c.statusDanger, ghost: c.foregroundMuted }[variant];
+  const background = { primary: c.accent, secondary: c.surface2, outline: "transparent", danger: tint(c.statusDanger), warning: tint(c.statusWarning), ghost: "transparent" }[variant];
+  const foreground = { primary: c.accentForeground, secondary: c.foreground, outline: c.foreground, danger: c.statusDanger, warning: c.statusWarning, ghost: c.foregroundMuted }[variant];
   const inactive = disabled || busy;
   return (
     <Pressable

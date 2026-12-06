@@ -18,6 +18,7 @@ export const ChatToolDefaultsSchema = z.object({
   selected: z.array(ToolName),
   permissionMode: PermissionMode,
   followUps: z.literal(true).optional(),
+  queuedSteering: z.literal(true).optional(),
 });
 export type ChatToolDefaults = z.output<typeof ChatToolDefaultsSchema>;
 

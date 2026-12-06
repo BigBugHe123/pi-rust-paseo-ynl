@@ -587,7 +587,7 @@ export const extensionConfigReadRpc = defineRpc({
   name: "ext.config.read",
   input: z.object({ name: z.string().min(1), cwd: z.string().optional() }),
   output: z.object({
-    files: z.array(z.object({ scope: ScopeArg, path: z.string(), exists: z.boolean(), text: z.string() })),
+    files: z.array(z.object({ scope: ScopeArg, path: z.string(), exists: z.boolean(), text: z.string(), inheritedFrom: z.string().optional() })),
   }),
 });
 

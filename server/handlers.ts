@@ -1,3 +1,5 @@
+import { subagentCreateRpc, subagentListRpc } from "../shared/subagents";
+import { createSubagent, listSubagents } from "./subagents";
 import type { PaseoApi } from "./paseo";
 import type { PluginRpcContract, RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { input as ZodInput, output as ZodOutput, ZodType } from "zod";
@@ -178,8 +180,8 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(chatToolDefaultsRpc, ({ agentId }, paseo) => chatPolicy.defaults(agentId, paseo));
   handle(chatToolPolicyRpc, (input, paseo) => chatPolicy.update(input, paseo));
   handle(listFollowUpsRpc, ({ agentId }) => chatPolicy.followUps(agentId));
-  handle(addFollowUpRpc, ({ agentId, text }, paseo) => chatPolicy.addFollowUp(agentId, text, paseo));
-  handle(removeFollowUpRpc, ({ agentId, id }) => chatPolicy.removeFollowUp(agentId, id));
+  handle(addFollowUpRpc, ({ agentId, text, delivery = "followUp" }, paseo) => chatPolicy.addFollowUp(agentId, text, delivery, paseo));
+  handle(removeFollowUpRpc, ({ agentId, id, delivery = "followUp" }) => chatPolicy.removeFollowUp(agentId, id, delivery));
   handle(sessionsListRpc, listSessions);
   handle(sessionsRemoveRpc, removeSessions);
   handle(sessionsPruneRpc, pruneSessions);
@@ -201,6 +203,8 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(extensionCommandAnswerRpc, answerExtensionCommand);
   handle(extensionCommandStopRpc, stopExtensionCommand);
   handle(extensionConfigReadRpc, readExtensionConfig);
+  handle(subagentCreateRpc, createSubagent);
+  handle(subagentListRpc, listSubagents);
   handle(extensionConfigWriteRpc, writeExtensionConfig);
   handle(deferredConfigRpc, deferredConfig);
   handle(deferredSetRpc, deferredSet);
