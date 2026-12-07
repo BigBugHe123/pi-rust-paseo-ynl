@@ -10,17 +10,18 @@ export type PluginRpcWire<Value> = Value extends Uint8Array ? Uint8Array : Value
 
 export const AGENT_TOOL_MODES = ["all", "non-pi", "off"] as const;
 
+export const PI_PERMISSION_MODES = ["auto", "ask", "bypass"] as const;
+export type PiPermissionMode = (typeof PI_PERMISSION_MODES)[number];
+const PiPermissionModeSchema = z.enum(PI_PERMISSION_MODES);
+
 export const pluginSettings = defineSettings({
   id: "pi-rust",
   scope: "host",
   version: 1,
   schema: z.object({
-    /** Absolute path of the pi binary; empty finds `$PI_BIN`, then `pi` on PATH. */
-    piPath: z.string().default(""),
-    /** pi's agent directory; empty uses `$PI_CODING_AGENT_DIR`, then `~/.pi/agent`. */
-    agentDir: z.string().default(""),
     /** The `pi-rust-ext` binary that runs workflows; empty reads the installed workflows package. */
     runnerPath: z.string().default(""),
+    permissionMode: PiPermissionModeSchema.default("auto"),
     /** Runs started from Paseo keep going when the plugin stops. */
     defaultBackground: z.boolean().default(true),
     /** Which Paseo agents get the `pi_workflows` and `pi_extensions` tools. */
@@ -44,12 +45,6 @@ export const CommandResultSchema = z.object({
 });
 export type CommandResult = z.infer<typeof CommandResultSchema>;
 
-export const syncPiProviderRpc = defineRpc({
-  name: "pi.provider.sync",
-  input: z.object({ piPath: z.string(), previousPiPath: z.string() }),
-  output: z.object({}),
-});
-
 const JsonRecord = z.record(z.string(), z.unknown());
 
 // Overview ------------------------------------------------------------------------------------
@@ -61,6 +56,7 @@ export const overviewRpc = defineRpc({
     pi: z.object({ path: z.string().nullable(), version: z.string().nullable(), error: z.string().nullable() }),
     agentDir: z.string(),
     defaults: z.object({
+      path: z.string(),
       provider: z.string().nullable(),
       model: z.string().nullable(),
       thinking: z.string().nullable(),
@@ -131,7 +127,7 @@ export type ModelInfo = z.infer<typeof ModelSchema>;
 
 export const modelsRpc = defineRpc({
   name: "pi.models",
-  input: z.object({ refresh: z.boolean().optional(), scope: z.literal("chat").optional() }),
+  input: z.object({ refresh: z.boolean().optional() }),
   output: z.object({ models: z.array(ModelSchema), error: z.string().nullable() }),
 });
 
@@ -195,6 +191,7 @@ export const configuredModelsRpc = defineRpc({
   input: z.object({}),
   output: z.object({
     models: z.array(z.object({ provider: z.string(), id: z.string(), name: z.string() })),
+    connections: z.array(z.string()),
   }),
 });
 
@@ -214,6 +211,12 @@ const editableModel = z.object({
   thinkingLevelMap: modelThinkingSchema,
 });
 
+export const discoverConfiguredModelRpc = defineRpc({
+  name: "pi.models.discover-configured",
+  input: modelTarget,
+  output: discoveredModel,
+});
+
 export const customModelDetailsRpc = defineRpc({
   name: "pi.models.details",
   input: modelTarget,
@@ -229,14 +232,17 @@ export const setModelProviderKeyRpc = defineRpc({
   output: z.object({ refreshError: z.string().optional() }),
 });
 
-export const manageCustomModelRpc = defineRpc({
-  name: "pi.models.manage",
+export const removeModelProviderRpc = defineRpc({
+  name: "pi.models.provider.remove",
+  input: z.object({ provider: providerId }).strict(),
+  output: z.object({ refreshError: z.string().optional() }),
+});
+
+export const editCustomModelRpc = defineRpc({
+  name: "pi.models.edit",
   input: modelTarget.extend({
-    action: z.discriminatedUnion("type", [
-      z.object({ type: z.literal("edit"), changes: editableModel.partial().extend({ headers: modelHeaders.optional() }) }),
-      z.object({ type: z.literal("remove") }),
-    ]),
-  }),
+    changes: editableModel.partial().extend({ headers: modelHeaders.optional() }).strict(),
+  }).strict(),
   output: z.object({ refreshError: z.string().optional() }),
 });
 
@@ -272,24 +278,11 @@ export const settingsWriteRpc = defineRpc({
   output: z.object({ path: z.string() }),
 });
 
-export const defaultsWriteRpc = defineRpc({
-  name: "pi.settings.defaults",
-  input: z.object({
-    provider: z.string().nullable().optional(),
-    model: z.string().nullable().optional(),
-    thinking: z.string().nullable().optional(),
-  }),
-  output: z.object({ path: z.string(), refreshError: z.string().optional() }),
-});
-
 export const PI_BASIC_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"] as const;
 export type PiBasicTool = (typeof PI_BASIC_TOOL_NAMES)[number];
 const PiBasicToolSchema = z.enum(PI_BASIC_TOOL_NAMES);
-export const PI_PERMISSION_MODES = ["auto", "ask", "bypass"] as const;
-export type PiPermissionMode = (typeof PI_PERMISSION_MODES)[number];
-const PiPermissionModeSchema = z.enum(PI_PERMISSION_MODES);
 export const PiThinkingLevelSchema = z.enum(THINKING_LEVELS);
-const PiDefaultModelSchema = z.object({ provider: z.string(), id: z.string().min(1) });
+const PiDefaultModelSchema = z.object({ provider: z.string(), id: z.string() });
 
 export const defaultToolsReadRpc = defineRpc({
   name: "pi.settings.tools.read",
@@ -301,7 +294,6 @@ export const defaultToolsReadRpc = defineRpc({
     configured: z.boolean(),
     model: PiDefaultModelSchema.nullable(),
     thinking: PiThinkingLevelSchema.nullable(),
-    permissionMode: PiPermissionModeSchema,
   }),
 });
 
@@ -312,7 +304,6 @@ export const defaultToolsWriteRpc = defineRpc({
     selected: z.array(PiBasicToolSchema).max(PI_BASIC_TOOL_NAMES.length).optional(),
     model: PiDefaultModelSchema.nullable().optional(),
     thinking: PiThinkingLevelSchema.nullable().optional(),
-    permissionMode: PiPermissionModeSchema.optional(),
   }),
   output: z.object({ path: z.string(), refreshError: z.string().optional() }),
 });
@@ -420,7 +411,7 @@ export type PackageInfo = z.infer<typeof PackageSchema>;
 export const extensionsListRpc = defineRpc({
   name: "ext.list",
   input: z.object({ scope: ScopeArg, cwd: z.string().optional() }),
-  output: z.object({ extensions: z.array(ExtensionSchema), packages: z.array(PackageSchema) }),
+  output: z.object({ settingsFile: z.string(), extensions: z.array(ExtensionSchema), packages: z.array(PackageSchema) }),
 });
 
 export const MarketplaceEntrySchema = z.object({

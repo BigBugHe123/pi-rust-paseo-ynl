@@ -186,31 +186,6 @@ export function setup() {
   write(path.join(agentDir, "prompts", "review.md"), "---\ndescription: Review the staged changes\nargument-hint: \"[focus]\"\n---\n\nReview the staged changes. Focus on $ARGUMENTS.\n");
   write(path.join(agentDir, "prompts", "standup.md"), "---\ndescription: Summarize yesterday's commits for standup\n---\n\nSummarize my commits since yesterday morning.\n");
 
-  // Subscriptions: two Claude accounts (the second at its 5-hour limit) and two Codex accounts,
-  // a threshold policy with a Codex fallback, and a router model.
-  const routerData = path.join(agentDir, "ext", "subscription-router");
-  // pi's logins by provider; the plugin reads only the names.
-  write(path.join(agentDir, "auth.json"), Object.fromEntries(["anthropic", "anthropic-2", "openai-codex", "openai-codex-2"].map((p) => [p, { type: "oauth" }])));
-  write(path.join(routerData, "accounts.json"), { version: 1, accounts: { "anthropic-2": { type: "pi" }, "openai-codex-2": { type: "pi" } } });
-  const usageWindow = (name, used, resetIn, duration, families) => ({ name, usedPercent: used, resetAt: now + resetIn, durationMs: duration, scope: families ? "model" : "provider", ...(families ? { families } : {}) });
-  const snapshot = (provider, tier, windows) => ({ provider, status: "available", windows, tier, retrievedAt: now - 2 * MINUTE, expiresAt: now + 3 * MINUTE });
-  write(path.join(routerData, "usage.json"), {
-    version: 1,
-    snapshots: [
-      snapshot("anthropic", "max", [usageWindow("five_hour", 42, 2.5 * 3_600_000, 18_000_000), usageWindow("seven_day", 63, 3 * 86_400_000, 604_800_000), usageWindow("seven_day_opus", 71, 3 * 86_400_000, 604_800_000, ["opus"])]),
-      snapshot("anthropic-2", "max", [usageWindow("five_hour", 100, 47 * MINUTE, 18_000_000), usageWindow("seven_day", 38, 5 * 86_400_000, 604_800_000)]),
-      snapshot("openai-codex", "pro", [usageWindow("primary", 12, 4 * 3_600_000, 18_000_000), usageWindow("secondary", 55, 4 * 86_400_000, 604_800_000)]),
-      snapshot("openai-codex-2", "plus", [usageWindow("primary", 3, 4.5 * 3_600_000, 18_000_000), usageWindow("secondary", 21, 6 * 86_400_000, 604_800_000)]),
-    ],
-  });
-  write(path.join(agentDir, "ext", "subscription-router.json"), {
-    accounts: {
-      anthropic: { strategy: "threshold", switchAt: 90, fallback: [{ model: "openai-codex/gpt-5.5", thinking: "high" }] },
-      "openai-codex": { strategy: "fill", useResets: "when-all-full" },
-    },
-    profiles: { main: { name: "Router main", strategy: "balanced", chain: [{ model: "anthropic/claude-opus-5-5", account: 2 }, { model: "anthropic/claude-opus-5-5" }, { model: "openai-codex/gpt-5.5", thinking: "high" }], exhaustionPolicy: "wait", maxWaitMinutes: 60 } },
-  });
-
   // Claude plugins: two marketplaces, three installed plugins (one off), two available.
   const claude = path.join(agentDir, "ext", "claude-marketplace");
   const marketplaces = [
@@ -429,7 +404,10 @@ export function setup() {
   });
 
   const agent = { id: AGENT_ID, provider: "pi", cwd: real(WORKTREE), workspaceId: "wks-acme-rate", persistence: { provider: "pi", sessionId: SESSION } };
-  const paseo = { agents: { list: async () => ({ entries: [{ agent }] }), ref: () => ({ refresh: async () => null, current: () => agent }) } };
+  const paseo = {
+    config: { get: async () => ({ config: { providers: {} } }) },
+    agents: { list: async () => ({ entries: [{ agent }] }), ref: () => ({ refresh: async () => null, current: () => agent }) },
+  };
 
   // Active runs keep a fresh heartbeat, as their runner would, so none reads as stale.
   const heartbeat = setInterval(() => {
@@ -511,7 +489,6 @@ const extensionNames = [
   ["permissions", false],
   ["statusline", true],
   ["subagents", true],
-  ["subscription-router", true],
   ["timers", true],
   ["todo", true],
   ["web-search", true],
@@ -601,7 +578,7 @@ export function fixtures(now = Date.now()) {
     "pi.overview": () => ({
       pi: { path: `${HOME}/.local/bin/pi`, version: "0.12.10", error: null },
       agentDir: `${HOME}/.pi/agent`,
-      defaults: { provider: "anthropic", model: "claude-opus-5-5", thinking: "medium" },
+      defaults: { path: `${HOME}/.pi/agent/settings.json`, provider: "anthropic", model: "claude-opus-5-5", thinking: "medium" },
       workflows: { installed: true, version: "0.5.13", runner: `${HOME}/.pi/agent/marketplace/bin/v0.5.13/pi-rust-ext workflows`, error: null },
       runs: { active: 3, approvals: 1 },
       pid: 4242,
@@ -685,7 +662,8 @@ export function fixtures(now = Date.now()) {
         cost,
       })),
     }),
-    "ext.list": () => ({
+    "ext.list": ({ cwd, scope }) => ({
+      settingsFile: scope === "project" && cwd ? cwd + "/.pi/settings.json" : HOME + "/.pi/agent/settings.json",
       extensions: [
         ...extensionNames.map(([name, enabled]) => ({ reference: `native:@pi-rust-extensions/${name}/${name}`, name, enabled, source: `marketplace:${name}`, builtin: false })),
         { reference: "builtin:mcp", name: "mcp", enabled: true, source: "builtin", builtin: true },

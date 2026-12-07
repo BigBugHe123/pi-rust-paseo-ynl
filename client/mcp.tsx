@@ -122,9 +122,9 @@ export function McpTab({ cwd }: { cwd: string }) {
           </Row>
         }
       >
-        {!cwd ? (
+        {!cwd && data ? (
           <Txt size="sm" tone="muted">
-            {t("globalMcpConfig", { path: data?.globalConfig ?? "~/.pi/agent/mcp.json" })}
+            {t("globalMcpConfig", { path: data.globalConfig })}
           </Txt>
         ) : null}
         {failure ? (

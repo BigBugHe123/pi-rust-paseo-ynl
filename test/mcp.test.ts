@@ -5,9 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { pluginSettings } from "../shared/contracts";
 import { parseMcpServerDraft, parsePairs } from "../shared/mcp";
-import { applySettings } from "../server/pi";
 import {
   addArgs,
   cancelLogin,
@@ -114,7 +112,8 @@ before(() => {
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(fakePi, FAKE_PI);
   chmodSync(fakePi, 0o755);
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_COMMAND = fakePi;
 });
 
 after(() => stopLogins());
@@ -223,7 +222,7 @@ test("a pasted redirect address must be http on a loopback host, with a code, on
 test("a sign-in finishes when the pasted redirect address reaches pi's listener", async () => {
   setConfig(true);
   process.env.FAKE_LOGIN = "listen";
-  const started = startLogin({ cwd: project, name: "docs" });
+  const started = await startLogin({ cwd: project, name: "docs" });
   assert.equal(started.state, "starting");
   await until(() => loginStatus({ id: started.id }).state === "waiting");
   const waiting = loginStatus({ id: started.id });
@@ -238,14 +237,14 @@ test("a sign-in finishes when the pasted redirect address reaches pi's listener"
 
 test("a sign-in fails with pi's error, and cancel stops pi", async () => {
   process.env.FAKE_LOGIN = "fail";
-  const failed = startLogin({ cwd: project, name: "github" });
+  const failed = await startLogin({ cwd: project, name: "github" });
   await until(() => loginStatus({ id: failed.id }).state !== "starting");
   assert.equal(loginStatus({ id: failed.id }).state, "failed");
   assert.match(loginStatus({ id: failed.id }).message ?? "", /does not use OAuth/);
 
   process.env.FAKE_LOGIN = "hang";
   process.env.FAKE_PID_FILE = path.join(root, "login.pid");
-  const hanging = startLogin({ cwd: project, name: "docs" });
+  const hanging = await startLogin({ cwd: project, name: "docs" });
   await until(() => loginStatus({ id: hanging.id }).state === "waiting");
   const redirect = new URL(new URL(loginStatus({ id: hanging.id }).url!).searchParams.get("redirect_uri")!);
   await assert.rejects(redirectLogin({ id: hanging.id, url: `${redirect.origin}/callback?code=c&state=s1` }), /did not answer/);

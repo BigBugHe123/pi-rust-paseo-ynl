@@ -7,7 +7,6 @@ import type {
   authCheckRpc,
   AuthTarget,
   CommandResult,
-  defaultsWriteRpc,
   doctorRpc,
   ExtensionAction,
   ExtensionInfo,
@@ -28,59 +27,19 @@ import type {
   updateRpc,
   usageRpc,
 } from "../shared/contracts";
-import type { PaseoApi } from "./paseo";
-import { prettyJson, readText, writeAtomic } from "./fsutil";
+import { readText } from "./fsutil";
 import { parseExtensionList, parseInfo, parseModels, parsePackageList, parseSearch } from "./parse";
-import { agentDir, forgetVersion, piCommand, piJson, projectDir, providerAgentDir, runPi } from "./pi";
+import { piCacheKey, piLaunch, runProgram } from "./pi";
+import { forgetVersion, piCommand, piJson, runPi } from "./pi-cli";
+import { settingsPath, writeJsonFile } from "./pi-config";
 
 function requireCwd(scope: ScopeName, cwd: string | undefined): string | undefined {
   if (scope === "project" && !cwd) throw new Error("Project scope needs a working directory.");
   return cwd;
 }
 
-/** `-l` and `--approve` for project scope: choosing a project in Paseo trusts it for this command. */
 function scopeFlags(scope: ScopeName): string[] {
-  return scope === "project" ? ["-l", "--approve"] : [];
-}
-
-export function settingsPath(scope: ScopeName, cwd?: string): string {
-  if (scope === "global") return path.join(agentDir(), "settings.json");
-  const dir = requireCwd(scope, cwd);
-  return path.join(projectDir(dir as string), "settings.json");
-}
-
-export async function readSettingsObject(scope: ScopeName, cwd?: string): Promise<Record<string, unknown>> {
-  return readSettingsFile(settingsPath(scope, cwd));
-}
-
-export async function readSettingsFile(file: string): Promise<Record<string, unknown>> {
-  const text = await readText(file);
-  if (!text?.trim()) return {};
-  const value = JSON.parse(text) as unknown;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path.basename(file)} is not a JSON object`);
-  return value as Record<string, unknown>;
-}
-
-const settingsWrites = new Map<string, Promise<boolean>>();
-
-export async function writeSettingsFile(
-  file: string,
-  nextValue: () => unknown | Promise<unknown>,
-  mode?: number,
-): Promise<boolean> {
-  const previous = settingsWrites.get(file) ?? Promise.resolve();
-  const pending = previous.catch(() => {}).then(async () => {
-    const value = await nextValue();
-    if (value === undefined) return false;
-    await writeAtomic(file, prettyJson(value), mode);
-    return true;
-  });
-  settingsWrites.set(file, pending);
-  try {
-    return await pending;
-  } finally {
-    if (settingsWrites.get(file) === pending) settingsWrites.delete(file);
-  }
+  return scope === "project" ? ["-l"] : [];
 }
 
 // Overview ----------------------------------------------------------------------------------
@@ -105,7 +64,7 @@ export function authCheckArgs({ provider, model }: AuthTarget): string[] {
 /** pi exits 0 when ready, 1 when not ready, and 2 when invalid; the JSON answer says which. */
 async function checkTarget(target: AuthTarget): Promise<AuthCheck> {
   const requested = target.provider ?? target.model ?? "";
-  const result = await runPi(authCheckArgs(target), { timeoutMs: 30_000 });
+  const result = await runPi(authCheckArgs(target), { timeoutMs: 30_000, env: { PI_OFFLINE: "1" } });
   let answer: Record<string, unknown> = {};
   try {
     answer = { ...JSON.parse(result.stdout) };
@@ -137,17 +96,19 @@ export async function update({ target, force }: RpcInput<typeof updateRpc>): Pro
 let modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
 const MODEL_TTL_MS = 5 * 60_000;
 
-export async function listModels({ refresh = false, directory = agentDir() } = {}): Promise<ModelInfo[]> {
+export async function listModels(refresh = false): Promise<ModelInfo[]> {
   const cache = modelCache;
-  const cached = cache.get(directory);
+  const key = piCacheKey();
+  const cached = cache.get(key);
   if (!refresh && cached && Date.now() - cached.at < MODEL_TTL_MS) return cached.models;
-  const result = await runPi(["--list-models"], {
+  const [binary, ...args] = piLaunch(["--list-models"]);
+  const result = await runProgram(binary, args, {
     timeoutMs: 60_000,
-    env: { PI_OFFLINE: "1", PI_CODING_AGENT_DIR: directory },
+    env: { PI_OFFLINE: "1" },
   });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `pi --list-models exited with ${result.code}`);
   const models = parseModels(result.stdout);
-  cache.set(directory, { at: Date.now(), models });
+  cache.set(key, { at: Date.now(), models });
   return models;
 }
 
@@ -156,12 +117,10 @@ export function invalidateModelCache(): void {
 }
 
 export async function models(
-  { refresh, scope }: RpcInput<typeof modelsRpc>,
-  paseo: PaseoApi,
+  { refresh }: RpcInput<typeof modelsRpc>,
 ): Promise<RpcOutput<typeof modelsRpc>> {
   try {
-    const directory = scope === "chat" ? await providerAgentDir(paseo) : undefined;
-    return { models: await listModels({ refresh, directory }), error: null };
+    return { models: await listModels(refresh), error: null };
   } catch (error) {
     return { models: [], error: (error as Error).message };
   }
@@ -182,23 +141,8 @@ export async function writeSettings({ scope, cwd, text }: RpcInput<typeof settin
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("settings.json must be a JSON object");
   const file = settingsPath(scope, cwd);
-  await writeSettingsFile(file, () => value);
+  await writeJsonFile(file, () => value, { lock: true });
   invalidateModelCache();
-  return { path: file };
-}
-
-export async function writeDefaults(input: RpcInput<typeof defaultsWriteRpc>, file = settingsPath("global")): Promise<RpcOutput<typeof defaultsWriteRpc>> {
-  const keys = { provider: "defaultProvider", model: "defaultModel", thinking: "defaultThinkingLevel" } as const;
-  await writeSettingsFile(file, async () => {
-    const settings = await readSettingsFile(file);
-    for (const [field, key] of Object.entries(keys) as [keyof typeof keys, string][]) {
-      const value = input[field];
-      if (value === undefined) continue;
-      if (value === null || value.trim() === "") delete settings[key];
-      else settings[key] = value.trim();
-    }
-    return settings;
-  });
   return { path: file };
 }
 
@@ -320,11 +264,12 @@ export async function listExtensions({ scope, cwd }: RpcInput<typeof extensionsL
   const flags = scopeFlags(scope);
   const [extensions, packages] = await Promise.all([
     runPi(["extensions", "list", ...flags], { cwd, timeoutMs: 60_000, env: { PI_OFFLINE: "1" } }),
-    runPi(["list", ...(scope === "project" ? ["--approve"] : [])], { cwd, timeoutMs: 60_000, env: { PI_OFFLINE: "1" } }),
+    runPi(["list"], { cwd, timeoutMs: 60_000, env: { PI_OFFLINE: "1" } }),
   ]);
   if (extensions.code !== 0) throw new Error(extensions.stderr.trim() || "pi extensions list failed");
   const installedPackages = packages.code === 0 ? parsePackageList(packages.stdout) : [];
   return {
+    settingsFile: settingsPath(scope, cwd),
     extensions: await describeExtensions(parseExtensionList(extensions.stdout), installedPackages, scope),
     packages: installedPackages,
   };
@@ -355,7 +300,7 @@ export function extensionCommand(action: ExtensionAction, target: string, scope:
     remove: ["remove", target, ...flags],
     enable: ["extensions", "enable", target, ...flags],
     disable: ["extensions", "disable", target, ...flags],
-    update: ["update", "--extension", target, ...(scope === "project" ? ["--approve"] : [])],
+    update: ["update", "--extension", target],
   };
   return piCommand(args[action], { cwd, timeoutMs: action === "enable" || action === "disable" ? 60_000 : 600_000 });
 }

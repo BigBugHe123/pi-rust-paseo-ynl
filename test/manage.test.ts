@@ -1,15 +1,15 @@
 // Sign-in checks and stats through a fake pi: the arguments pi gets and how its answers parse.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
-import { addCustomModelRpc, importModelsRpc, authCheckRpc, extensionsListRpc, pluginSettings, statsRpc } from "../shared/contracts";
-import { authCheck, authCheckArgs, listExtensions, stats, writeDefaults } from "../server/manage";
-import { addCustomModel, configuredModels, customModelDetails, importModels, manageCustomModel, setModelProviderKey } from "../server/custom-models";
+import { addCustomModelRpc, importModelsRpc, authCheckRpc, extensionsListRpc, removeModelProviderRpc, statsRpc } from "../shared/contracts";
+import { authCheck, authCheckArgs, listExtensions, models as listPluginModels, readSettings, stats } from "../server/manage";
+import { addCustomModel, configuredModels, customModelDetails, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "../server/custom-models";
 import { readDefaultTools, writeDefaultTools } from "../server/default-tools";
 import type { PaseoApi } from "../server/paseo";
-import { applySettings } from "../server/pi";
+import { withPiProvider } from "../server/pi";
 
 const root = mkdtempSync(path.join(tmpdir(), "pi-rust-manage-"));
 const agentDir = path.join(root, "agent");
@@ -22,6 +22,10 @@ const packageList = path.join(root, "packages.out");
 const FAKE_PI = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "--provider-launch") {
+  args.shift();
+  if (process.env.TEST_PI_PROVIDER !== "configured") process.exit(40);
+}
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const answer = (code, value) => { process.stdout.write(JSON.stringify(value) + "\\n"); process.exit(code); };
@@ -33,6 +37,7 @@ if (args[0] === "stats") answer(0, { argv: args });
 if (args[0] === "--list-models") {
   const directory = require("node:path").basename(process.env.PI_CODING_AGENT_DIR);
   if (directory === "batch-models") process.stdout.write("gateway builtin 100k 5k no no\\n");
+  if (directory === "remove-existing-models") process.stdout.write("deepseek first 100k 5k no no\\ndeepseek last 100k 5k no no\\nopenai gpt 100k 5k no no\\nxai grok 100k 5k no no\\n");
   process.exit(0);
 }
 const provider = flag("--provider");
@@ -46,7 +51,8 @@ before(() => {
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(fakePi, FAKE_PI);
   chmodSync(fakePi, 0o755);
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_COMMAND = fakePi;
 });
 
 test("auth checks pass the provider and model read-only, never asking for credentials", () => {
@@ -67,14 +73,17 @@ test("auth checks pass the provider and model read-only, never asking for creden
 });
 
 test("auth check answers parse with every exit code, in the order of the targets", async () => {
-  const { results } = await authCheck({
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { command: [fakePi], env: { PI_CODING_AGENT_DIR: agentDir } } } } }) },
+  } as unknown as PaseoApi;
+  const { results } = await withPiProvider(paseo, () => authCheck({
     targets: [
       { provider: "anthropic", model: null },
       { provider: "groq", model: null },
       { provider: null, model: "claude-x" },
       { provider: "broken", model: null },
     ],
-  });
+  }));
   assert.deepEqual(results, [
     { status: "ready", provider: "anthropic", authType: "oauth", reason: null, error: null },
     { status: "not_ready", provider: "groq", authType: null, reason: "credentials_not_configured", error: null },
@@ -137,7 +146,7 @@ test("editing Pi defaults resolves modifiers and preserves other tools and setti
     } },
   } as unknown as PaseoApi;
   writeFileSync(file, "{}");
-  const builtIn = await readDefaultTools({}, paseo);
+  const builtIn = await withPiProvider(paseo, () => readDefaultTools({}));
   assert.equal(builtIn.configured, false);
   assert.equal(builtIn.thinking, null);
   assert.deepEqual(builtIn.selected, ["read", "bash", "edit", "write"]);
@@ -145,39 +154,37 @@ test("editing Pi defaults resolves modifiers and preserves other tools and setti
     defaultModel: "existing-model",
     defaultTools: ["-bash", "+grep", "+custom_tool"],
   }));
-  const defaults = await readDefaultTools({}, paseo);
+  const defaults = await withPiProvider(paseo, () => readDefaultTools({}));
   assert.equal(defaults.path, file);
   assert.deepEqual(defaults.selected, ["read", "edit", "write", "grep"]);
 
   await Promise.all([
-    writeDefaultTools({ path: file, selected: ["bash", "find"] }, paseo),
-    writeDefaults({ thinking: "high" }),
+    withPiProvider(paseo, () => writeDefaultTools({ path: file, selected: ["bash", "find"] }, paseo)),
+    withPiProvider(paseo, () => writeDefaultTools({ path: file, thinking: "high" }, paseo)),
   ]);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
     defaultModel: "existing-model",
     defaultThinkingLevel: "high",
     defaultTools: ["bash", "find", "custom_tool"],
   });
-  assert.deepEqual((await readDefaultTools({}, paseo)).selected, ["bash", "find"]);
+  assert.deepEqual((await withPiProvider(paseo, () => readDefaultTools({}))).selected, ["bash", "find"]);
 
-  await writeDefaultTools({ path: file, permissionMode: "ask", model: { provider: "fixture", id: "chosen" } }, paseo);
-  const preferences = await readDefaultTools({}, paseo);
-  assert.equal(preferences.permissionMode, "ask");
+  await withPiProvider(paseo, () => writeDefaultTools({ path: file, model: { provider: "fixture", id: "chosen" } }, paseo));
+  const preferences = await withPiProvider(paseo, () => readDefaultTools({}));
   assert.equal(preferences.thinking, "high");
   assert.deepEqual(preferences.model, { provider: "fixture", id: "chosen" });
   assert.deepEqual(preferences.selected, ["bash", "find"]);
-  assert.deepEqual(refreshes, [{ providers: ["pi"] }]);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).paseo, { permissionMode: "ask" });
+  assert.deepEqual(refreshes, [{ providers: ["pi"] }, { providers: ["pi"] }]);
 
-  await writeDefaultTools({ path: file, thinking: "off" }, paseo);
-  assert.equal((await readDefaultTools({}, paseo)).thinking, "off");
-  await writeDefaultTools({ path: file, thinking: null }, paseo);
-  assert.equal((await readDefaultTools({}, paseo)).thinking, null);
+  await withPiProvider(paseo, () => writeDefaultTools({ path: file, thinking: "off" }, paseo));
+  assert.equal((await withPiProvider(paseo, () => readDefaultTools({}))).thinking, "off");
+  await withPiProvider(paseo, () => writeDefaultTools({ path: file, thinking: null }, paseo));
+  assert.equal((await withPiProvider(paseo, () => readDefaultTools({}))).thinking, null);
   assert.equal(Object.hasOwn(JSON.parse(readFileSync(file, "utf8")), "defaultThinkingLevel"), false);
-  assert.equal(refreshes.length, 3);
+  assert.equal(refreshes.length, 4);
 
-  await writeDefaultTools({ path: file, selected: [] }, paseo);
-  assert.deepEqual((await readDefaultTools({}, paseo)).selected, []);
+  await withPiProvider(paseo, () => writeDefaultTools({ path: file, selected: [] }, paseo));
+  assert.deepEqual((await withPiProvider(paseo, () => readDefaultTools({}))).selected, []);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).defaultTools, ["custom_tool"]);
 });
 
@@ -196,7 +203,7 @@ test("adding a custom model completes partial pricing, preserves provider settin
     provider: "custom", baseUrl: provider.baseUrl, api: provider.api, id: "demo", name: "",
     contextWindow: 32768, maxTokens: 4096, reasoning: false, imageInput: true, cost: { input: 1.25 },
   });
-  const results = await Promise.allSettled([addCustomModel(input, paseo), addCustomModel(input, paseo)]);
+  const results = await Promise.allSettled([withPiProvider(paseo, () => addCustomModel(input, paseo)), withPiProvider(paseo, () => addCustomModel(input, paseo))]);
   assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(refreshed, 1);
   const { providers } = JSON.parse(readFileSync(file, "utf8"));
@@ -207,7 +214,7 @@ test("adding a custom model completes partial pricing, preserves provider settin
   assert.equal(models[0].name, "demo");
   assert.deepEqual(models[0].input, ["text", "image"]);
   assert.deepEqual(models[0].cost, { input: 1.25, output: 0 });
-  await assert.rejects(addCustomModel({ ...input, id: "second", baseUrl: "https://different.test" }, paseo), /different connection settings/);
+  await assert.rejects(withPiProvider(paseo, () => addCustomModel({ ...input, id: "second", baseUrl: "https://different.test" }, paseo)), /different connection settings/);
 });
 
 test("batch import preserves configured models and saves one key for the entire provider", async () => {
@@ -218,7 +225,7 @@ test("batch import preserves configured models and saves one key for the entire 
   writeFileSync(file, JSON.stringify({ providers: { gateway: { models: [configured], headers: { "X-Keep": "existing" } } } }));
   let refreshed = 0;
   const paseo = {
-    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    config: { get: async () => ({ config: { providers: { pi: { command: [fakePi, "--provider-launch"], env: { PI_CODING_AGENT_DIR: dir, TEST_PI_PROVIDER: "configured" } } } } }) },
     providers: { refresh: async () => { refreshed++; return { acknowledged: true }; } },
   } as unknown as PaseoApi;
   const input = importModelsRpc.input.parse({
@@ -226,8 +233,8 @@ test("batch import preserves configured models and saves one key for the entire 
     providerHeaders: [{ name: "X-Gateway", value: "$GATEWAY_HEADER" }],
     models: [{ id: "existing", name: "Remote name" }, { id: "builtin" }, { id: "new", contextWindow: 2048 }, { id: "new" }],
   });
-  assert.equal((await importModels(input, paseo)).added, 1);
-  assert.equal((await importModels(input, paseo)).added, 0);
+  assert.equal((await withPiProvider(paseo, () => importModels(input, paseo))).added, 1);
+  assert.equal((await withPiProvider(paseo, () => importModels(input, paseo))).added, 0);
   assert.equal(refreshed, 1);
   const { providers } = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(providers.gateway.apiKey, "$GATEWAY_KEY");
@@ -237,7 +244,7 @@ test("batch import preserves configured models and saves one key for the entire 
   }]);
 });
 
-test("configured models omit connection secrets and can be edited or removed without affecting siblings", async () => {
+test("editing one custom model preserves its connection, secrets, and sibling models", async () => {
   const dir = path.join(root, "manage-models");
   mkdirSync(dir);
   const file = path.join(dir, "models.json");
@@ -248,27 +255,28 @@ test("configured models omit connection secrets and can be edited or removed wit
     config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
     providers: { refresh: async () => ({ acknowledged: true }) },
   } as unknown as PaseoApi;
-  assert.deepEqual(await configuredModels({}, paseo), { models: [
+  assert.deepEqual(await withPiProvider(paseo, () => configuredModels({})), { connections: ["gateway"], models: [
     { provider: "gateway", id: "first", name: "first" },
     { provider: "gateway", id: "second", name: "Second" },
   ] });
-  const details = await customModelDetails({ provider: "gateway", id: "first" }, paseo);
+  const details = await withPiProvider(paseo, () => customModelDetails({ provider: "gateway", id: "first" }));
   assert.equal(details.contextWindow, 8192);
   assert.equal(details.inheritedBaseUrl, connection.baseUrl);
   assert.equal(details.inheritedApi, connection.api);
   assert.equal(details.baseUrl, undefined);
   assert.equal(Object.hasOwn(details, "headers"), false);
   assert.equal(Object.hasOwn(details, "apiKey"), false);
-  await assert.rejects(manageCustomModel({
-    provider: "gateway", id: "first", action: { type: "edit", changes: { maxTokens: 9000 } },
-  }, paseo), /cannot exceed/);
-  await manageCustomModel({ provider: "gateway", id: "first", action: { type: "edit", changes: { name: "First renamed", maxTokens: 4096, imageInput: true } } }, paseo);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers.gateway.models[0], { ...models[0], name: "First renamed", maxTokens: 4096, input: ["text", "image"] });
-  await manageCustomModel({ provider: "gateway", id: "first", action: { type: "remove" } }, paseo);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers.gateway, { ...connection, models: [models[1]] });
+  await assert.rejects(withPiProvider(paseo, () => editCustomModel({
+    provider: "gateway", id: "first", changes: { maxTokens: 9000 },
+  }, paseo)), /cannot exceed/);
+  await withPiProvider(paseo, () => editCustomModel({
+    provider: "gateway", id: "first", changes: { name: "First renamed", maxTokens: 4096, imageInput: true },
+  }, paseo));
+  const edited = { ...models[0], name: "First renamed", maxTokens: 4096, input: ["text", "image"] };
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers.gateway, { ...connection, models: [edited, models[1]] });
 });
 
-test("replacing an API key updates the Pi credential store and preserves other sign-ins", async () => {
+test("replacing a provider API key saves the Pi config value and preserves other sign-ins", async () => {
   const dir = path.join(root, "model-provider-key");
   mkdirSync(dir);
   const file = path.join(dir, "auth.json");
@@ -279,10 +287,76 @@ test("replacing an API key updates the Pi credential store and preserves other s
     config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
     providers: { refresh: async () => ({ acknowledged: true }) },
   } as unknown as PaseoApi;
-  await setModelProviderKey({ provider: "gateway", apiKey: "$NEW_KEY" }, paseo);
-  await assert.rejects(setModelProviderKey({ provider: "other", apiKey: "new" }, paseo), /saved sign-in/);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
-    gateway: { type: "api_key", key: "$NEW_KEY", env: { REGION: "test" } },
-    other: oauth,
+  await withPiProvider(paseo, () => setModelProviderKey({ provider: "gateway", apiKey: "$NEW_KEY" }, paseo));
+  await assert.rejects(withPiProvider(paseo, () => setModelProviderKey({ provider: "other", apiKey: "new" }, paseo)), /saved sign-in/);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { other: oauth });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "models.json"), "utf8")).providers, {
+    gateway: { apiKey: "$NEW_KEY" }, other: { baseUrl: "https://example.test" },
   });
+});
+
+test("reads Pi's commented model config without writing and removes only the selected connection", async () => {
+  const dir = path.join(root, "remove-existing-models");
+  mkdirSync(dir);
+  const file = path.join(dir, "models.json");
+  const authFile = path.join(dir, "auth.json");
+  const oauth = { type: "oauth", access: "access", refresh: "refresh", expires: 123456 };
+  const deepseek = { apiKey: "$DEEPSEEK_KEY", models: [{ id: "first" }, { id: "last" }] };
+  const config = { $schema: "https://example.test/schema", providers: {
+    deepseek, openai: { headers: { "X-Example": "keep /* literal */" } },
+  } };
+  const original = "\uFEFF/* Pi models */\n" + JSON.stringify(config) + " // end\n";
+  writeFileSync(file, original);
+  writeFileSync(authFile, JSON.stringify({
+    deepseek: { type: "api_key", key: "test" }, openai: oauth,
+    xai: { type: "api_key", key: "xai-test" },
+  }));
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { command: [fakePi], env: { PI_CODING_AGENT_DIR: dir } } } } }) },
+    providers: { refresh: async () => ({ acknowledged: true }) },
+  } as unknown as PaseoApi;
+
+  assert.deepEqual((await withPiProvider(paseo, () => configuredModels({}))).connections, ["deepseek", "openai", "xai"]);
+  assert.equal(readFileSync(file, "utf8"), original);
+  assert.equal(removeModelProviderRpc.input.safeParse({ provider: "deepseek", id: "first" }).success, false);
+
+  const lock = authFile + ".lock";
+  mkdirSync(lock);
+  await assert.rejects(withPiProvider(paseo, () => removeModelProvider({ provider: "deepseek" }, paseo)), /updating auth.json/);
+  assert.equal(JSON.parse(readFileSync(authFile, "utf8")).deepseek.key, "test");
+  assert.equal(readFileSync(file, "utf8"), original);
+  rmSync(lock, { recursive: true });
+
+  await withPiProvider(paseo, () => removeModelProvider({ provider: "deepseek" }, paseo));
+  assert.deepEqual((await withPiProvider(paseo, () => configuredModels({}))).models, []);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers, { openai: config.providers.openai });
+  await withPiProvider(paseo, () => removeModelProvider({ provider: "xai" }, paseo));
+  await withPiProvider(paseo, () => removeModelProvider({ provider: "openai" }, paseo));
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { $schema: config.$schema, providers: {} });
+  assert.deepEqual(JSON.parse(readFileSync(authFile, "utf8")), { openai: oauth });
+  const catalog = await withPiProvider(paseo, () => listPluginModels({}));
+  assert.ok(catalog.models.some(({ provider, id }) => provider === "openai" && id === "gpt"));
+});
+
+test("concurrent Paseo Pi operations keep launch environment and files in their own provider directory", async () => {
+  const first = path.join(root, "batch-models");
+  const second = path.join(root, "remove-existing-models");
+  const host = (dir: string) => ({
+    config: { get: async () => ({ config: {
+      envOverrides: { TEST_PI_PROVIDER: "configured", PI_CODING_AGENT_DIR: agentDir },
+      providers: { pi: { command: [fakePi, "--provider-launch"], env: { PI_CODING_AGENT_DIR: dir } } },
+    } }) },
+  }) as unknown as PaseoApi;
+
+  const [left, right] = await Promise.all([first, second].map((directory) => withPiProvider(host(directory), async () => {
+    const list = await listPluginModels({ refresh: true });
+    assert.equal(list.error, null);
+    return { list: list.models, settings: await readSettings({ scope: "global" }) };
+  })));
+
+  assert.equal(left.settings.path, path.join(first, "settings.json"));
+  assert.equal(right.settings.path, path.join(second, "settings.json"));
+  assert.deepEqual(left.list.map(({ provider, id }) => [provider, id]), [["gateway", "builtin"]]);
+  assert.ok(right.list.some(({ provider }) => provider === "deepseek"));
+  assert.equal((await readSettings({ scope: "global" })).path, path.join(agentDir, "settings.json"));
 });

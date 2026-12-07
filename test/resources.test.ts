@@ -6,10 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { claudeArgs } from "../shared/claude";
-import { pluginSettings } from "../shared/contracts";
 import { parseFrontmatter, skillNameError, yamlScalar } from "../shared/resources";
 import { claudeRun, claudeState, resourcesOf, sourceKind } from "../server/claude";
-import { applySettings } from "../server/pi";
 import {
   context,
   createPrompt,
@@ -53,6 +51,7 @@ process.stdin.on("data", (chunk) => {
     const msg = JSON.parse(buffer.slice(0, index));
     buffer = buffer.slice(index + 1);
     if (msg.type === "get_commands") out({ type: "response", id: msg.id, success: true, data: { commands: [
+      { name: "claude-plugins", source: "extension", sourceInfo: { path: "native:@pi-rust-extensions/claude-marketplace/claude-marketplace" } },
       { name: "skill:from-package", description: "Packaged", source: "skill", sourceInfo: { path: ${JSON.stringify(packageSkill)}, source: "npm:pkg", scope: "user" } },
       { name: "skill:commit", description: "Found by pi too", source: "skill", sourceInfo: { path: ${JSON.stringify(path.join(agentDir, "skills", "commit", "SKILL.md"))}, source: "auto", scope: "user" } },
     ] } });
@@ -71,7 +70,8 @@ before(() => {
   mkdirSync(path.join(project, ".git"), { recursive: true });
   write(fakePi, FAKE_PI);
   chmodSync(fakePi, 0o755);
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_COMMAND = fakePi;
   write(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "always", skills: ["-skills/old/SKILL.md"] }));
 
   // Context: the agent directory's file, one above the project, and the project's with includes.

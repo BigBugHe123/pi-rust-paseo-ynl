@@ -19,32 +19,25 @@ import type {
 } from "../shared/contracts";
 import { canonicalMode, DEFERRED_KINDS, type deferredConfigRpc, type deferredOptionsRpc, type deferredSetRpc, type Rule } from "../shared/deferred";
 import { prettyJson, readJson, readText, writeAtomic } from "./fsutil";
-import { readSettingsObject, settingsPath } from "./manage";
+import { editPiSettings, readSettingsObject, settingsPath } from "./pi-config";
 import { mainCheckoutDir } from "./mcp";
-import { agentDir, projectDir } from "./pi";
-import { type PiRpc, withPiRpc } from "./rpc";
+import { agentDir, piCacheKey, projectDir } from "./pi";
+import { getPiCommands, type PiCommand, type PiRpc, withPiRpc } from "./rpc";
 import { projectTrusted } from "./trust";
 
 // Commands --------------------------------------------------------------------------------------
 
 /** One entry of pi's `get_commands`: an extension command, a prompt template, or a `skill:` command. */
-export interface PiCommand {
-  name?: string;
-  description?: string;
-  source?: string;
-  sourceInfo?: { path?: string; source?: string; scope?: string };
-}
-
-const commandCache = new Map<string, { at: number; commands: PiCommand[] }>();
+export const commandCache = new Map<string, { at: number; commands: PiCommand[] }>();
 const COMMAND_TTL_MS = 60_000;
 
 /** pi's commands in `cwd`, from a short-lived pi, cached for a minute. */
 export async function piCommands(cwd: string, refresh = false): Promise<PiCommand[]> {
-  const cached = commandCache.get(cwd);
+  const key = piCacheKey(cwd);
+  const cached = commandCache.get(key);
   if (!refresh && cached && Date.now() - cached.at < COMMAND_TTL_MS) return cached.commands;
-  const response = await withPiRpc(cwd, (rpc) => rpc.request({ type: "get_commands" }));
-  const commands = ((response.data as { commands?: unknown[] } | undefined)?.commands ?? []) as PiCommand[];
-  commandCache.set(cwd, { at: Date.now(), commands });
+  const commands = await withPiRpc(cwd, getPiCommands);
+  commandCache.set(key, { at: Date.now(), commands });
   return commands;
 }
 
@@ -70,18 +63,12 @@ export async function extensionCommands({ cwd, refresh }: RpcInput<typeof extens
 /** Notices pi sends while it shuts a session down; they are not the command's output. */
 const SHUTDOWN_NOISE = /exited with signal|session_shutdown/;
 
-async function requireCommand(cwd: string, command: string): Promise<void> {
-  const known = await listCommands(cwd);
-  if (!known.some((entry) => entry.name === command)) throw new Error(`/${command} is not a command of an installed extension.`);
-}
-
 /**
  * Runs `/<command> <args>` of an installed extension in a temporary pi session and returns what
  * the extension reported. A command that starts an agent turn is stopped: nobody watches this session.
  */
 export async function runExtensionCommand({ cwd, command, args }: RpcInput<typeof extensionCommandRunRpc>): Promise<RpcOutput<typeof extensionCommandRunRpc>> {
   const dir = cwd ?? process.cwd();
-  await requireCommand(dir, command);
   return runSlash(dir, command, args);
 }
 
@@ -95,6 +82,11 @@ function commandOutput(rpc: PiRpc, firstNotice: number) {
 }
 
 async function slash(rpc: PiRpc, command: string, args: string): Promise<ExtensionCommandResult> {
+  const commands = await getPiCommands(rpc);
+  if (!commands.some((entry) => entry.name === command && entry.source === "extension" &&
+    entry.sourceInfo?.path && !entry.sourceInfo.path.startsWith("builtin:"))) {
+    throw new Error(`/${command} is not a command of an installed extension.`);
+  }
   // Extensions may notify or ask while pi starts; only what follows the command is its output.
   const firstNotice = rpc.notices.length;
   const dialogsBefore = rpc.dialogs;
@@ -268,7 +260,6 @@ function sessionOf(id: string): CommandSession {
 
 export async function startExtensionCommand({ cwd, command, args }: RpcInput<typeof extensionCommandStartRpc>): Promise<RpcOutput<typeof extensionCommandStartRpc>> {
   const dir = cwd ?? process.cwd();
-  await requireCommand(dir, command);
   return startCommandSession(dir, command, args);
 }
 
@@ -461,40 +452,39 @@ export async function deferredSet({ cwd, scope, repo, kind, pattern, mode }: Rpc
     if (!cwd) throw new Error("A workspace rule needs a working directory.");
     if (!projectTrusted(cwd)) throw new Error("pi does not trust this workspace, so it would ignore its rules.");
   }
-  const target = scope === "project" ? "project" : "global";
-  const settings = await readSettingsObject(target, cwd);
-  const deferred = asBlock(settings.deferred);
-  let block: Block = deferred;
-  if (scope === "repo") {
-    const name = repo ?? (cwd ? await originRepo(cwd) : null);
-    if (!name) throw new Error("Name a repository as owner/name.");
-    deferred.repos = asBlock(deferred.repos) as Record<string, Block>;
-    deferred.repos[name] = asBlock(deferred.repos[name]);
-    block = deferred.repos[name];
-  }
-  const rules = asBlock(block[kind]) as Record<string, unknown>;
-  if (mode === null) delete rules[pattern];
-  else rules[pattern] = mode;
-  if (Object.keys(rules).length) block[kind] = rules;
-  else delete block[kind];
-  if (scope === "repo" && deferred.repos) {
-    for (const [key, value] of Object.entries(deferred.repos)) if (Object.keys(asBlock(value)).length === 0) delete deferred.repos[key];
-    if (Object.keys(deferred.repos).length === 0) delete deferred.repos;
-  }
-  if (Object.keys(deferred).length) settings.deferred = deferred;
-  else delete settings.deferred;
-  const file = settingsPath(target, cwd);
-  await writeAtomic(file, prettyJson(settings));
+  const file = settingsPath(scope === "project" ? "project" : "global", cwd);
+  const name = scope === "repo" ? repo ?? (cwd ? await originRepo(cwd) : null) : null;
+  if (scope === "repo" && !name) throw new Error("Name a repository as owner/name.");
+  await editPiSettings(file, (settings) => {
+    const deferred = asBlock(settings.deferred);
+    let block: Block = deferred;
+    if (name) {
+      deferred.repos = asBlock(deferred.repos) as Record<string, Block>;
+      deferred.repos[name] = asBlock(deferred.repos[name]);
+      block = deferred.repos[name];
+    }
+    const rules = asBlock(block[kind]) as Record<string, unknown>;
+    if (mode === null) delete rules[pattern];
+    else rules[pattern] = mode;
+    if (Object.keys(rules).length) block[kind] = rules;
+    else delete block[kind];
+    if (name && deferred.repos) {
+      for (const [key, value] of Object.entries(deferred.repos)) if (Object.keys(asBlock(value)).length === 0) delete deferred.repos[key];
+      if (Object.keys(deferred.repos).length === 0) delete deferred.repos;
+    }
+    if (Object.keys(deferred).length) settings.deferred = deferred;
+    else delete settings.deferred;
+  });
   return { path: file };
 }
 
 export async function deferredOptions({ auto, maxResults }: RpcInput<typeof deferredOptionsRpc>): Promise<RpcOutput<typeof deferredOptionsRpc>> {
-  const settings = await readSettingsObject("global");
-  const deferred = asBlock(settings.deferred);
-  deferred.auto = auto;
-  deferred.maxResults = maxResults;
-  settings.deferred = deferred;
   const file = settingsPath("global");
-  await writeAtomic(file, prettyJson(settings));
+  await editPiSettings(file, (settings) => {
+    const deferred = asBlock(settings.deferred);
+    deferred.auto = auto;
+    deferred.maxResults = maxResults;
+    settings.deferred = deferred;
+  });
   return { path: file };
 }

@@ -52,9 +52,21 @@ export async function openExternalUrl() {}
 export function useTabState() {
   return useState<unknown>(undefined);
 }
-export function defineTranslations(x: unknown) {
-  return x;
+type Messages = Record<string, string>;
+type Values = Record<string, string | number>;
+
+export function defineTranslations({ resources }: { resources: { en: Messages } }) {
+  const english = resources.en;
+  return {
+    message(key: string, values: Values = {}) {
+      const plural = typeof values.count === "number" ? new Intl.PluralRules("en").select(values.count) : undefined;
+      const template = (plural ? english[key + "_" + plural] : undefined) ?? english[key] ?? english[key + "_other"];
+      if (template === undefined) throw new Error("Unknown demo translation: " + key);
+      return template.replace(/{{\s*(\w+)\s*}}/g, (_match, name) => String(values[name] ?? ""));
+    },
+  };
 }
-export function useTranslation() {
-  return { t: (s: string) => s };
+
+export function useTranslation(messages: ReturnType<typeof defineTranslations>) {
+  return { locale: "en", t: messages.message };
 }

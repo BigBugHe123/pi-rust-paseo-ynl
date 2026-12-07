@@ -19,7 +19,8 @@ import {
   type mcpToggleRpc,
 } from "../shared/mcp";
 import { prettyJson, readText, writeAtomic } from "./fsutil";
-import { agentDir, piCommand, piEnv, piJson, requirePi, stripAnsi } from "./pi";
+import { agentDir, piEnv, stripAnsi } from "./pi";
+import { piCommand, piExecutable, piJson } from "./pi-cli";
 import { savedTrust } from "./trust";
 
 type Raw = Record<string, unknown>;
@@ -314,7 +315,8 @@ function lastLine(text: string): string | null {
 }
 
 /** Starts `pi mcp login <name>` and tracks it until it ends, fails, times out, or is cancelled. */
-export function startLogin({ cwd, name }: { cwd?: string; name: string }, timeoutSeconds = LOGIN_TIMEOUT_SECONDS): McpLogin {
+export async function startLogin({ cwd, name }: { cwd?: string; name: string }, timeoutSeconds = LOGIN_TIMEOUT_SECONDS): Promise<McpLogin> {
+  const binary = await piExecutable();
   forgetOld();
   const session: LoginSession = {
     id: randomBytes(8).toString("hex"),
@@ -328,7 +330,7 @@ export function startLogin({ cwd, name }: { cwd?: string; name: string }, timeou
     endedAt: null,
   };
   sessions.set(session.id, session);
-  const child = spawn(requirePi(), ["mcp", "login", "--timeout", String(timeoutSeconds), "--", name], {
+  const child = spawn(binary, ["mcp", "login", "--timeout", String(timeoutSeconds), "--", name], {
     cwd: runCwd(cwd),
     env: piEnv(),
     stdio: ["ignore", "pipe", "pipe"],

@@ -1,3 +1,5 @@
+import { providerLoginAnswerRpc, providerLoginCancelRpc, providerLoginListRpc, providerLoginStartRpc, providerLoginStatusRpc } from "../shared/provider-login";
+import { answerProviderLogin, cancelProviderLogin, listProviderLogins, providerLoginStatus, startProviderLogin } from "./provider-login";
 import { subagentCreateRpc, subagentListRpc } from "../shared/subagents";
 import { createSubagent, listSubagents } from "./subagents";
 import type { PaseoApi } from "./paseo";
@@ -14,7 +16,6 @@ import {
   dirInfoRpc,
   defaultToolsReadRpc,
   defaultToolsWriteRpc,
-  defaultsWriteRpc,
   doctorRpc,
   extensionsInfoRpc,
   extensionsListRpc,
@@ -30,11 +31,13 @@ import {
   modelsRpc,
   addCustomModelRpc,
   discoverModelsRpc,
+  discoverConfiguredModelRpc,
   importModelsRpc,
   configuredModelsRpc,
   customModelDetailsRpc,
   setModelProviderKeyRpc,
-  manageCustomModelRpc,
+  editCustomModelRpc,
+  removeModelProviderRpc,
   overviewRpc,
   runControlRpc,
   runFilesRpc,
@@ -49,7 +52,6 @@ import {
   settingsReadRpc,
   settingsWriteRpc,
   statsRpc,
-  syncPiProviderRpc,
   updateRpc,
   usageRpc,
   workflowDeleteRpc,
@@ -67,28 +69,26 @@ import {
   models,
   pruneSessions,
   readSettings,
-  readSettingsFile,
   removeSessions,
   runExtension,
   searchExtensions,
   stats,
   update,
   usage,
-  writeDefaults,
   writeSettings,
 } from "./manage";
-import { addCustomModel, configuredModels, customModelDetails, importModels, manageCustomModel, setModelProviderKey } from "./custom-models";
+import { addCustomModel, configuredModels, customModelDetails, discoverConfiguredModel, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "./custom-models";
 import { discoverModels } from "./model-discovery";
-import { providerSettingsFile, readDefaultTools, refreshPiModels, writeDefaultTools } from "./default-tools";
-import { agentDir, piBinary, piVersion, syncPiProvider } from "./pi";
+import { readDefaultTools, writeDefaultTools } from "./default-tools";
+import { agentDir, piCommandPath, piEnv } from "./pi";
+import { piVersion } from "./pi-cli";
+import { readSettingsFile, settingsPath } from "./pi-config";
 import { activeCounts, controlRun, getRun, listRuns, runFiles, runOutput, startRunRpc, steerRun, workflowsExtension } from "./runs";
 import { agentStatus, statusSummary, stopTask, taskLog } from "./status";
 import { answerExtensionCommand, deferredConfig, deferredOptions, deferredSet, extensionCommands, readExtensionConfig, runExtensionCommand, startExtensionCommand, stopExtensionCommand, writeExtensionConfig } from "./extensions";
 import { deferredConfigRpc, deferredOptionsRpc, deferredSetRpc } from "../shared/deferred";
 import { dirInfo } from "./where";
 import { claudeRunRpc, claudeStateRpc } from "../shared/claude";
-import { routerPolicySaveRpc, routerProfilesSaveRpc, routerRunRpc, routerStateRpc } from "../shared/router";
-import { routerState, runRouter, saveRouterPolicy, saveRouterProfiles } from "./router";
 import { claudeRun, claudeState } from "./claude";
 import {
   contextRpc,
@@ -118,10 +118,10 @@ import {
 } from "../shared/mcp";
 import { addMcp, cancelLogin, listMcp, loginStatus, logoutMcp, redirectLogin, removeMcp, startLogin, toggleMcp } from "./mcp";
 
-async function overview(_input: RpcInput<typeof overviewRpc>, paseo: PaseoApi): Promise<RpcOutput<typeof overviewRpc>> {
-  const path = piBinary();
+async function overview(_input: RpcInput<typeof overviewRpc>): Promise<RpcOutput<typeof overviewRpc>> {
+  const path = piCommandPath();
   let version: string | null = null;
-  let error: string | null = path ? null : "pi was not found. Set its path in the plugin settings.";
+  let error: string | null = path ? null : "Pi was not found. Configure the Pi provider in Paseo.";
   if (path) {
     try {
       version = await piVersion();
@@ -130,11 +130,12 @@ async function overview(_input: RpcInput<typeof overviewRpc>, paseo: PaseoApi): 
       error = (cause as Error).message;
     }
   }
-  let defaults = { provider: null as string | null, model: null as string | null, thinking: null as string | null };
+  const settingsFile = settingsPath("global");
+  let defaults = { path: settingsFile, provider: null as string | null, model: null as string | null, thinking: null as string | null };
   try {
-    const settings = await readSettingsFile(await providerSettingsFile(paseo));
+    const settings = await readSettingsFile(settingsFile);
     const read = (key: string) => (typeof settings[key] === "string" ? (settings[key] as string) : null);
-    defaults = { provider: read("defaultProvider"), model: read("defaultModel"), thinking: read("defaultThinkingLevel") };
+    defaults = { path: settingsFile, provider: read("defaultProvider"), model: read("defaultModel"), thinking: read("defaultThinkingLevel") };
   } catch {
     // An unreadable settings.json shows no defaults; doctor names the problem.
   }
@@ -155,45 +156,40 @@ async function overview(_input: RpcInput<typeof overviewRpc>, paseo: PaseoApi): 
 }
 
 /**
- * Registers every RPC. `remember` keeps the daemon session of the handler context: it lives as
- * long as the plugin process, and the run watcher uses it to report run ends to agents.
+ * Registers the typed RPC contracts under the host's Pi configuration.
  */
-export function registerHandlers(server: PluginServerContext, remember: (paseo: PaseoApi) => void, chatPolicy: ChatToolPolicyRuntime): void {
+export function registerHandlers(server: PluginServerContext, withPi: <T>(paseo: PaseoApi, work: () => T | Promise<T>) => Promise<T>, chatPolicy: ChatToolPolicyRuntime): void {
   const handle = <I extends ZodType, O extends ZodType>(
     contract: PluginRpcContract<I, O>,
     handler: (input: ZodOutput<I>, paseo: PaseoApi) => PluginRpcWire<ZodInput<O>> | Promise<PluginRpcWire<ZodInput<O>>>,
   ) => {
-    server.handle(contract, (input, context) => {
-      remember(context.paseo);
-      return handler(input, context.paseo);
-    });
+    server.handle(contract, (input, { paseo }) => withPi(paseo, () => handler(input, paseo)));
   };
 
   handle(overviewRpc, overview);
-  handle(syncPiProviderRpc, syncPiProvider);
   handle(doctorRpc, doctor);
   handle(authCheckRpc, authCheck);
+  handle(providerLoginListRpc, listProviderLogins);
+  handle(providerLoginStartRpc, startProviderLogin);
+  handle(providerLoginStatusRpc, providerLoginStatus);
+  handle(providerLoginAnswerRpc, answerProviderLogin);
+  handle(providerLoginCancelRpc, cancelProviderLogin);
   handle(updateRpc, update);
   handle(modelsRpc, models);
   handle(addCustomModelRpc, addCustomModel);
-  handle(discoverModelsRpc, discoverModels);
+  handle(discoverModelsRpc, (input) => discoverModels(input, piEnv()));
+  handle(discoverConfiguredModelRpc, discoverConfiguredModel);
   handle(importModelsRpc, importModels);
   handle(configuredModelsRpc, configuredModels);
   handle(customModelDetailsRpc, customModelDetails);
   handle(setModelProviderKeyRpc, setModelProviderKey);
-  handle(manageCustomModelRpc, manageCustomModel);
+  handle(editCustomModelRpc, editCustomModel);
+  handle(removeModelProviderRpc, removeModelProvider);
   handle(settingsReadRpc, readSettings);
   handle(settingsWriteRpc, writeSettings);
-  handle(defaultsWriteRpc, async (input, paseo) => {
-    const result = await writeDefaults(input, await providerSettingsFile(paseo));
-    if (input.model !== undefined || input.provider !== undefined || input.thinking !== undefined) {
-      return { ...result, refreshError: await refreshPiModels(paseo) };
-    }
-    return result;
-  });
   handle(defaultToolsReadRpc, readDefaultTools);
   handle(defaultToolsWriteRpc, writeDefaultTools);
-  handle(chatToolDefaultsRpc, ({ agentId }, paseo) => chatPolicy.defaults(agentId, paseo));
+  handle(chatToolDefaultsRpc, ({ agentId }) => chatPolicy.defaults(agentId));
   handle(chatToolPolicyRpc, (input, paseo) => chatPolicy.update(input, paseo));
   handle(listFollowUpsRpc, ({ agentId }) => chatPolicy.followUps(agentId));
   handle(addFollowUpRpc, ({ agentId, text, delivery }, paseo) => chatPolicy.addFollowUp(agentId, text, delivery, paseo));
@@ -238,10 +234,6 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(fileDeleteRpc, deleteFile);
   handle(claudeStateRpc, claudeState);
   handle(claudeRunRpc, claudeRun);
-  handle(routerStateRpc, routerState);
-  handle(routerPolicySaveRpc, saveRouterPolicy);
-  handle(routerProfilesSaveRpc, saveRouterProfiles);
-  handle(routerRunRpc, runRouter);
 
   handle(mcpListRpc, listMcp);
   handle(mcpToggleRpc, toggleMcp);
@@ -264,7 +256,7 @@ export function registerHandlers(server: PluginServerContext, remember: (paseo: 
   handle(runGetRpc, getRun);
   handle(runOutputRpc, runOutput);
   handle(runFilesRpc, runFiles);
-  handle(runStartRpc, (input, paseo) => startRunRpc(input, paseo));
+  handle(runStartRpc, startRunRpc);
   handle(runControlRpc, async ({ id, action, decision }) => ({
     message: await controlRun(id, action, decision),
   }));

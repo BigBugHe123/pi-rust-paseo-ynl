@@ -8,7 +8,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { before, test } from "node:test";
 import { pluginSettings, type CommandStep } from "../shared/contracts";
 import { canonicalMode, contextMatch, decide, globMatch, modesFor, type Rule } from "../shared/deferred";
-import { applySettings } from "../server/pi";
 import {
   answerExtensionCommand,
   deferredConfig,
@@ -100,7 +99,8 @@ before(() => {
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(fakePi, FAKE_PI);
   chmodSync(fakePi, 0o755);
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_COMMAND = fakePi;
 });
 
 test("extension commands list and run headlessly", async () => {

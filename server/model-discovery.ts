@@ -39,19 +39,38 @@ function readModel(value: unknown, google: boolean): DiscoveredModel | undefined
   const rawId = clean(value) ?? clean(entry.id) ?? clean(entry.model) ?? clean(entry.name);
   const id = google ? rawId?.replace(/^models\//, "") : rawId;
   if (!id || id.length > 512) return;
-  const modalities = entrySchema.safeParse(entry.modalities);
-  const input = Array.isArray(entry.input) ? entry.input : modalities.data?.input;
-  const reasoning = ["reasoning", "supports_reasoning", "supportsReasoning", "thinking"].some(
-    (key) => entry[key] === true,
-  );
-  const advertised = [entry.supported_efforts, entry.supportedEfforts, entry.reasoning_levels].find(
-    Array.isArray,
-  );
-  const efforts = THINKING_LEVELS.filter((level) => level !== "off");
+  const object = (value: unknown) => entrySchema.safeParse(value).data;
+  const capabilities = object(entry.capabilities);
+  const input = [
+    entry.input_modalities,
+    object(entry.architecture)?.input_modalities,
+    object(entry.modalities)?.input,
+    entry.inputModalities,
+    entry.supportedInputTypes,
+    entry.input,
+  ].find(Array.isArray);
+  const imageSupport = object(capabilities?.image_input)?.supported;
+  const imageInput = typeof imageSupport === "boolean" ? imageSupport :
+    Array.isArray(input) ? input.some((value) => typeof value === "string" && value.toLowerCase() === "image") : undefined;
+  const levels = THINKING_LEVELS.filter((level) => level !== "off");
+  const capabilityEffort = object(capabilities?.effort);
+  const advertised = [
+    object(entry.effort)?.supported_levels,
+    entry.supported_efforts,
+    entry.supportedEfforts,
+    entry.reasoning_levels,
+  ].find(Array.isArray) ?? (capabilityEffort?.supported === true ?
+    levels.filter((level) => object(capabilityEffort[level])?.supported === true) : undefined);
+  const supportsEffort = advertised?.some((level) => typeof level === "string" && level !== "off" && level !== "none");
+  const params = Array.isArray(entry.supported_parameters) ? entry.supported_parameters : [];
+  const thinking = [object(capabilities?.thinking)?.supported, object(entry.features)?.reasoning, entry.reasoning, entry.supports_reasoning, entry.supportsReasoning, entry.thinking]
+    .find((value): value is boolean => typeof value === "boolean");
+  const reasoning = thinking ?? (supportsEffort || params.includes("reasoning") || params.includes("include_reasoning") || params.includes("reasoning_effort") ? true : undefined);
+  const topProvider = object(entry.top_provider);
   let thinkingLevelMap: DiscoveredModel["thinkingLevelMap"];
-  if (reasoning && advertised && efforts.some((level) => advertised.includes(level))) {
+  if (reasoning && advertised && levels.some((level) => advertised.includes(level))) {
     thinkingLevelMap = {};
-    for (const level of efforts) {
+    for (const level of levels) {
       if (!advertised.includes(level)) thinkingLevelMap[level] = null;
       else if (level === "xhigh" || level === "max") thinkingLevelMap[level] = level;
     }
@@ -68,6 +87,8 @@ function readModel(value: unknown, google: boolean): DiscoveredModel | undefined
       "context_length",
       "context_window",
       "max_model_len",
+      "max_prompt_length",
+      "maxPromptLength",
       "max_input_tokens",
       "inputTokenLimit",
     ]),
@@ -77,10 +98,11 @@ function readModel(value: unknown, google: boolean): DiscoveredModel | undefined
       "maxOutputTokens",
       "max_completion_tokens",
       "outputTokenLimit",
-    ]),
-    reasoning: reasoning || undefined,
+      "max_tokens",
+    ]) ?? (topProvider && positive(topProvider, ["max_completion_tokens"])),
+    reasoning,
     thinkingLevelMap,
-    imageInput: Array.isArray(input) ? input.includes("image") : undefined,
+    imageInput,
   };
 }
 
@@ -109,21 +131,25 @@ async function readPage(response: Response): Promise<unknown> {
   }
 }
 
-function resolveSecret(value: string): string {
-  const reference = /^\$(?:([A-Za-z_][A-Za-z_0-9]*)|\{([A-Za-z_][A-Za-z_0-9]*)\})$/.exec(value);
-  if (!reference) return value;
-  const secret = process.env[reference[1] ?? reference[2]];
-  if (!secret) throw new Error("A credential environment variable is unset on the Paseo host.");
-  return secret;
+function resolveSecret(value: string, env: NodeJS.ProcessEnv): string {
+  return value.replace(/\$([$!])|\$\{([^}]*)\}|\$([A-Za-z_][A-Za-z_0-9]*)/g, (match, escaped, braced, bare) => {
+    if (escaped) return escaped;
+    if (braced !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(braced)) return match;
+    const name = braced ?? bare;
+    const secret = Object.hasOwn(env, name) ? env[name] : undefined;
+    if (!secret) throw new Error("A credential environment variable is unset on the Paseo host.");
+    return secret;
+  });
 }
 
 export async function discoverModels(
   input: RpcInput<typeof discoverModelsRpc>,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<RpcOutput<typeof discoverModelsRpc>> {
   const url = new URL(input.baseUrl);
   const anthropic = input.api === "anthropic-messages";
   const google = input.api === "google-generative-ai";
-  let basePath = url.pathname.replace(/\/+$/, "").replace(/\/models$/i, "");
+  let basePath = url.pathname.replace(/\/+$/, "").replace(/\/(?:language-)?models$/i, "");
   if ((anthropic || google) && !/\/v\d+(?:\.\d+)?(?:beta\d*)?$/i.test(basePath)) {
     basePath += anthropic ? "/v1" : "/v1beta";
   }
@@ -132,14 +158,16 @@ export async function discoverModels(
   baseUrl.pathname = anthropic ? basePath.replace(/\/v1$/, "") || "/" : basePath || "/";
   baseUrl.search = "";
   baseUrl.hash = "";
-  url.pathname = `${basePath}/models`;
+  const xai = !anthropic && !google && url.protocol === "https:" &&
+    ["api.x.ai", "us.api.x.ai", "eu.api.x.ai"].includes(url.hostname) && basePath === "/v1";
+  url.pathname = `${basePath}/${xai ? "language-models" : "models"}`;
   url.hash = "";
 
   const headers = new Headers({ accept: "application/json" });
   for (const { name, value } of input.providerHeaders ?? []) {
-    headers.set(name, resolveSecret(value));
+    headers.set(name, resolveSecret(value, env));
   }
-  const key = input.apiKey ? resolveSecret(input.apiKey) : "";
+  const key = input.apiKey ? resolveSecret(input.apiKey, env) : "";
   const keyHeader = anthropic ? "x-api-key" : google ? "x-goog-api-key" : "authorization";
   if (key && !headers.has(keyHeader))
     headers.set(keyHeader, anthropic || google ? key : `Bearer ${key}`);

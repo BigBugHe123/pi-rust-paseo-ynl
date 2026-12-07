@@ -75,3 +75,43 @@ test("discovery uses the protocol's key and follows pagination while deduplicati
     false,
   );
 });
+
+test("discovery maps advertised capabilities and preserves unreported values", async () => {
+  const server = createServer((_request, response) => {
+    response.end(JSON.stringify({ data: [
+      { id: "deepseek-flash", input_modalities: ["text", "image"], effort: { supported_levels: ["low", "high", "max"] }, max_output_tokens: 393216 },
+      { id: "deepseek-v4-pro", input_modalities: ["text"], effort: { supported_levels: ["high"] } },
+      { id: "router-model", architecture: { input_modalities: ["text", "image"] }, supported_parameters: ["reasoning"], top_provider: { max_completion_tokens: 32000 } },
+      { id: "claude", capabilities: { image_input: { supported: true }, thinking: { supported: true }, effort: { supported: true, high: { supported: true } } }, max_tokens: 64000 },
+      { id: "gemini", thinking: false },
+      { id: "opaque" },
+    ] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const { models } = await discoverModels({
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      api: "openai-completions",
+    });
+    const byId = Object.fromEntries(models.map((model) => [model.id, model]));
+    assert.equal(byId["deepseek-flash"].reasoning, true);
+    assert.equal(byId["deepseek-flash"].imageInput, true);
+    assert.equal(byId["deepseek-flash"].thinkingLevelMap?.max, "max");
+    assert.equal(byId["deepseek-v4-pro"].reasoning, true);
+    assert.equal(byId["deepseek-v4-pro"].imageInput, false);
+    assert.equal(byId["router-model"].imageInput, true);
+    assert.equal(byId["router-model"].reasoning, true);
+    assert.equal(byId["router-model"].maxTokens, 32000);
+    assert.equal(byId.claude.reasoning, true);
+    assert.equal(byId.claude.imageInput, true);
+    assert.equal(byId.claude.maxTokens, 64000);
+    assert.equal(byId.gemini.reasoning, false);
+    assert.equal(byId.opaque.reasoning, undefined);
+    assert.equal(byId.opaque.imageInput, undefined);
+  } finally {
+    server.close();
+  }
+});

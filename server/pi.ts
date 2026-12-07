@@ -1,22 +1,12 @@
-// Finds pi and its agent directory, and runs pi commands for the plugin.
+// Pi launch configuration for one Paseo operation.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { pluginSettings, type CommandResult, type PluginSettingsValues } from "../shared/contracts";
 import type { PaseoApi } from "./paseo";
-
-let settings: PluginSettingsValues = pluginSettings.schema.parse({});
-
-export function currentSettings(): PluginSettingsValues {
-  return settings;
-}
-
-export function applySettings(values: PluginSettingsValues): void {
-  settings = values;
-  resolvedPi = undefined;
-}
 
 export function expandHome(value: string): string {
   if (value === "~") return homedir();
@@ -24,21 +14,48 @@ export function expandHome(value: string): string {
   return value;
 }
 
-/** The plugin setting, else `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`, as pi resolves it. */
-export function agentDir(): string {
-  const configured = settings.agentDir.trim();
-  if (configured) return path.resolve(expandHome(configured));
-  const env = process.env.PI_CODING_AGENT_DIR;
-  if (env) return path.resolve(expandHome(env));
-  return path.join(homedir(), ".pi", "agent");
+export interface PiProvider {
+  command: [string, ...string[]];
+  env: Record<string, string>;
+  directory: string;
 }
 
-export async function providerAgentDir(paseo: PaseoApi): Promise<string> {
+const providerContext = new AsyncLocalStorage<PiProvider>();
+const providerSchema = z.object({
+  command: z.tuple([z.string().min(1)]).rest(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+});
+
+function resolvePi(provider?: unknown, daemonEnv: Record<string, string> = {}): PiProvider {
+  const { command, env: configuredEnv } = providerSchema.parse(provider ?? {});
+  const env = { ...daemonEnv, ...configuredEnv };
+  const configuredDir = env.PI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR;
+  const directory = configuredDir
+    ? path.resolve(expandHome(configuredDir))
+    : path.join(homedir(), ".pi", "agent");
+  const defaultCommand = daemonEnv.PI_COMMAND ?? process.env.PI_COMMAND ?? "pi";
+  return {
+    command: command ?? [defaultCommand],
+    env: { ...env, PI_CODING_AGENT_DIR: directory },
+    directory,
+  };
+}
+
+export async function withPiProvider<T>(paseo: PaseoApi, work: () => T | Promise<T>): Promise<T> {
   const { config } = await paseo.config.get();
-  const env = z.object({ PI_CODING_AGENT_DIR: z.string().optional() }).safeParse(config.providers?.pi?.env);
-  const directory = env.data?.PI_CODING_AGENT_DIR?.trim()
-    || process.env.PI_CODING_AGENT_DIR?.trim();
-  return directory ? path.resolve(expandHome(directory)) : path.join(homedir(), ".pi", "agent");
+  return providerContext.run(resolvePi(config.providers?.pi, config.envOverrides), work);
+}
+
+export function currentPi(): PiProvider {
+  return providerContext.getStore() ?? resolvePi();
+}
+
+export function agentDir(): string {
+  return currentPi().directory;
+}
+
+export function piCacheKey(cwd?: string): string {
+  return createHash("sha256").update(JSON.stringify([currentPi(), cwd])).digest("hex");
 }
 
 /** `<cwd>/.pi`, the directory of project settings and project workflows. */
@@ -56,32 +73,16 @@ function executable(file: string): boolean {
   }
 }
 
-export async function syncPiProvider(
-  { piPath, previousPiPath }: { piPath: string; previousPiPath: string },
-  paseo: PaseoApi,
-): Promise<Record<string, never>> {
-  const configured = piPath.trim();
-  const binary = configured ? path.resolve(expandHome(configured)) : null;
-  if (binary && !executable(binary)) throw new Error(`Pi executable not found or not executable: ${binary}`);
-
-  const { config } = await paseo.config.get();
-  const override = config.providers?.pi?.command;
-  const command = Array.isArray(override) ? override : [];
-  const previous = previousPiPath.trim();
-  if (!binary && (!previous || command[0] !== path.resolve(expandHome(previous)))) return {};
-
-  const nextBinary = binary ?? (process.env.PI_COMMAND ?? process.env.PI_ACP_PI_COMMAND ?? "pi");
-  if (command[0] !== nextBinary) {
-    await paseo.config.patch({ providers: { pi: { command: [nextBinary, ...command.slice(1)] } } });
+/** Resolves a configured executable using the Pi provider environment. */
+export function which(name: string): string | null {
+  const dirs = (currentPi().env.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const expanded = expandHome(name);
+  if (path.isAbsolute(expanded) || expanded.includes("/") || expanded.includes(path.sep)) {
+    const file = path.resolve(expanded);
+    return executable(file) ? file : null;
   }
-  return {};
-}
-
-/** The first executable named `name` on PATH, or in the usual install directories. */
-export function which(name: string, extraDirs: string[] = []): string | null {
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
   const names = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name];
-  for (const dir of [...dirs, ...extraDirs]) {
+  for (const dir of dirs) {
     for (const candidate of names) {
       const file = path.join(dir, candidate);
       if (executable(file)) return file;
@@ -90,31 +91,15 @@ export function which(name: string, extraDirs: string[] = []): string | null {
   return null;
 }
 
-let resolvedPi: string | null | undefined;
-
-/** The pi binary: the plugin setting, `$PI_BIN`, then `pi` on PATH or in `~/.local/bin` and `~/.cargo/bin`. */
-export function piBinary(): string | null {
-  if (resolvedPi !== undefined) return resolvedPi;
-  const configured = settings.piPath.trim();
-  if (configured) {
-    resolvedPi = path.resolve(expandHome(configured));
-    return resolvedPi;
-  }
-  const env = process.env.PI_BIN;
-  if (env && executable(env)) {
-    resolvedPi = env;
-    return resolvedPi;
-  }
-  resolvedPi = which("pi", [path.join(homedir(), ".local", "bin"), path.join(homedir(), ".cargo", "bin")]);
-  return resolvedPi;
+export function piCommandPath(): string | null {
+  return which(currentPi().command[0]);
 }
 
-export function requirePi(): string {
-  const pi = piBinary();
-  if (!pi) {
-    throw new Error("pi was not found. Set its path in the plugin settings, or put pi on the daemon's PATH.");
-  }
-  return pi;
+export function piLaunch(args: string[]): [string, ...string[]] {
+  const [, ...prefix] = currentPi().command;
+  const binary = piCommandPath();
+  if (!binary) throw new Error("Pi was not found. Configure the Pi provider in Paseo or put pi on the daemon's PATH.");
+  return [binary, ...prefix, ...args];
 }
 
 // eslint-disable-next-line no-control-regex
@@ -124,11 +109,9 @@ export function stripAnsi(text: string): string {
   return text.replace(ANSI, "");
 }
 
-/** Environment for pi children: the daemon's, with the plugin's agent directory and no colors. */
+/** Environment shared by Pi, the workflow runner, and Pi's extension processes. */
 export function piEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", CLICOLOR: "0" };
-  if (settings.agentDir.trim()) env.PI_CODING_AGENT_DIR = agentDir();
-  Object.assign(env, extra);
+  const env: NodeJS.ProcessEnv = { ...process.env, ...currentPi().env, ...extra, NO_COLOR: "1", CLICOLOR: "0" };
   delete env.FORCE_COLOR;
   return env;
 }
@@ -189,43 +172,4 @@ export function runProgram(program: string, args: string[], options: RunOptions 
       child.stdin?.end(options.input);
     }
   });
-}
-
-export function runPi(args: string[], options: RunOptions = {}): Promise<RunResult> {
-  return runProgram(requirePi(), args, { timeoutMs: 120_000, ...options });
-}
-
-/** A pi command whose combined output the UI shows as is. */
-export async function piCommand(args: string[], options: RunOptions = {}): Promise<CommandResult> {
-  const result = await runPi(args, options);
-  const output = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(Boolean).join("\n");
-  const suffix = result.timedOut ? "\n(timed out)" : "";
-  return { ok: result.code === 0 && !result.timedOut, code: result.code, output: output + suffix };
-}
-
-/** Runs pi and parses its stdout as JSON; the error names the command and its stderr. */
-export async function piJson<T = unknown>(args: string[], options: RunOptions = {}): Promise<T> {
-  const result = await runPi(args, options);
-  const text = result.stdout.trim();
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    const detail = (result.stderr.trim() || text).split("\n").slice(-5).join("\n");
-    throw new Error(`pi ${args.join(" ")} failed${result.code !== null ? ` (exit ${result.code})` : ""}: ${detail}`);
-  }
-}
-
-let versionCache: { pi: string; version: string | null } | undefined;
-
-export async function piVersion(): Promise<string | null> {
-  const pi = requirePi();
-  if (versionCache?.pi === pi) return versionCache.version;
-  const result = await runPi(["--version"], { timeoutMs: 15_000 });
-  const version = result.stdout.trim().split(/\s+/).pop() ?? null;
-  versionCache = { pi, version: result.code === 0 ? version : null };
-  return versionCache.version;
-}
-
-export function forgetVersion(): void {
-  versionCache = undefined;
 }

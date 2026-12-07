@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 import {
   catalogRpc,
   modelsRpc,
+  workflowsListRpc,
   workflowDraftRpc,
   workflowGetRpc,
   workflowSaveRpc,
@@ -1231,6 +1232,7 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
 
   const catalog = useRpcQuery(catalogRpc, { cwd }, { staleTime: 60_000 });
   const modelList = useRpcQuery(modelsRpc, {}, { staleTime: 300_000 });
+  const storedWorkflows = useRpcQuery(workflowsListRpc, { cwd });
   const options: Options = useMemo(() => {
     const models = new Set<string>([DEFAULT_MODEL, ...(catalog.data?.models ?? [])]);
     for (const model of modelList.data?.models ?? []) models.add(`${model.provider}/${model.id}`);
@@ -1405,7 +1407,7 @@ function Editor({ cwd, target, onClose, onSaved, onRun }: EditorProps) {
               <Row gap={6} style={{ flexShrink: 1 }}>
                 <Icon name="Globe" size={13} color={theme.colors.foregroundMuted} />
                 <Txt size="xs" tone="muted" mono numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {`~/.pi/agent/ext/workflows/definitions/${fileName || "…"}.json`}
+                  {storedWorkflows.data ? storedWorkflows.data.globalDir + "/" + (fileName || "…") + ".json" : t("global")}
                 </Txt>
               </Row>
             )}

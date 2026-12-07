@@ -2,13 +2,13 @@
 
 # Pi Rust for Paseo
 
-A [Paseo](https://paseo.sh) plugin for [Pi Rust](https://github.com/yannelli/pi-rust). It manages pi, its extensions, subscription accounts, Claude Code plugins, skills, prompts, and context, and the multi-agent workflows of the `workflows` extension from the Paseo app, on desktop and on a phone. It works on the same files and commands as pi, so a change in Paseo and a change in pi's own TUI are the same change.
+A [Paseo](https://paseo.sh) plugin for [Pi Rust](https://github.com/yannelli/pi-rust). It manages pi, its extensions, Claude Code plugins, skills, prompts, and context, and the multi-agent workflows of the `workflows` extension from the Paseo app, on desktop and on a phone. It works on the same files and commands as pi, so a change in Paseo and a change in pi's own TUI are the same change.
 
 - See pi's version, health, which providers and which default model are ready to use, subscription limits, and usage by period, model, provider, and day. Update pi, extensions, and model catalogs.
+- Add and edit models in Pi's models.json, remove provider connections and their custom models together, choose a default, and sign in to subscription providers from the Models tab.
 - Turn extensions on and off, update or remove packages, and install from the marketplace, npm, Git, or a path, globally or for one workspace.
 - Run any extension's commands and answer their questions, edit its config files, and manage deferred's rules for tools, skills, context files, and prompt sections.
 - See each MCP server's state, tools, and errors. Turn servers on and off, sign in and out, and add and remove them.
-- Keep several Claude and Codex subscriptions behind one provider: add and remove accounts, watch their usage, and choose how requests pick an account, fall back to another provider, and spend Codex usage resets.
 - Add Claude Code plugin marketplaces, and install, update, turn off, and uninstall their plugins.
 - See every skill and prompt template pi loads, from every folder, plugin, and package. Turn them on and off, edit them, and create new ones.
 - Edit SYSTEM.md, APPEND_SYSTEM.md, and the AGENTS.md and CLAUDE.md files pi loads for a workspace, and check their `@path` includes.
@@ -43,7 +43,7 @@ paseo plugin ls pi-rust
 
 To pin a release, add `--ref` and a tag, for example `--ref v0.4.0`. Plugins run trusted code with the daemon user's access.
 
-The plugin finds pi through its settings, then `$PI_BIN`, then `pi` on the daemon's `PATH`, `~/.local/bin`, or `~/.cargo/bin`. It reads `~/.pi/agent` unless `PI_CODING_AGENT_DIR` or the plugin settings name another directory.
+Configure Pi in the Paseo daemon's `providers.pi` settings. The plugin uses its `command` and `env` for Pi sessions and management. The default executable is `pi` on the daemon's `PATH`, and Pi's agent directory is `PI_CODING_AGENT_DIR` or `~/.pi/agent`.
 
 ## Use
 
@@ -84,19 +84,6 @@ Lists the MCP servers pi uses for the workspace: the global `~/.pi/agent/mcp.jso
 New pi sessions use the changes; running ones after `/reload`. The Command Center item **Pi Rust: MCP servers** opens the tab.
 
 ![The MCP tab: connected servers with their tools, one that needs sign-in, one that failed with its error, one turned off by a project override, and a workspace server](assets/screenshots/mcp.png)
-
-### Subscriptions
-
-The `subscription-router` extension keeps several Claude and Codex subscription accounts behind the `anthropic` and `openai-codex` providers: each model shows once, and the router picks the account of each request. The tab shows each provider's accounts with their 5-hour, weekly, and model windows, and whether pi or the router holds the login.
-
-- **Add account** starts a sign-in on the daemon machine: open the sign-in page, then paste the code Anthropic shows, or the address a Codex sign-in lands on. Remove takes an account out of the router.
-- **Policy**, per provider: `balance` (most quota left for the time left), `fill` (one account until it is full), `threshold` (switch at a percent), or `manual` (one account). Fallback models of other providers for when every account is full, with a switch back when an account has room. For Codex, when to spend banked usage resets, and a wait under which a reset is not worth it.
-- **Banked usage resets** lists each Codex account's resets and spends one on request. Anthropic's saved resets have no API; apply them in claude.ai Settings > Usage.
-- **Router models** edits `router/<name>` models: a chain of models (with an account each, and a thinking level), how they are picked, and whether a route waits for a reset when all are exhausted.
-
-The plugin writes the router's config file and runs `/router` in a temporary pi session for sign-ins, removals, usage reads, and resets. New pi sessions use the changes; running ones after `/reload`. With pi older than the `providerAuth` feature, the router keeps adding `anthropic-2/…` copies of the models, and the tab says so.
-
-![The Subscriptions tab: two Claude accounts, one at its 5-hour limit, the threshold policy with a Codex fallback, two Codex accounts with the fill policy and resets when all are full, and a router model](assets/screenshots/subscriptions.png)
 
 ### Claude plugins
 
@@ -164,16 +151,15 @@ Each pi agent's composer has a **Pi Rust** pill next to Tasks and Subagents; oth
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| pi binary | `$PI_BIN`, then `PATH` | The pi executable. |
-| Agent directory | `$PI_CODING_AGENT_DIR`, then `~/.pi/agent` | pi's settings, extensions, and workflow files. |
 | Workflow runner | The installed `workflows` extension | The `pi-rust-ext` binary that runs workflows. |
+| Default permission mode | Auto | Tool approvals for new Paseo Pi chats. |
 | Run in the background by default | On | Background runs keep going when the plugin stops. Foreground runs stop as interrupted and can resume. |
 | Report run ends to the agent | On | Sends the step reports to the agent that started a run. |
 | Agents with the tools | Every agent | Every agent, every agent except pi agents (they have the `workflow` tool), or none. |
 
 ## Data and permissions
 
-The plugin runs `pi` and `git` on the daemon machine. It reads and writes pi's settings, workflow definitions, run directories, session files, and `mcp.json` files, the system prompt, context, skill, and prompt files you edit, reads the state files of the `background-tasks`, `goal`, and `timers` extensions, starts the workflows runner as a detached process, and signals a background task's process group when you stop it. It creates Paseo worktrees only when you ask for one, and Paseo agents only when you choose **Run in a new pi agent**. During an MCP sign-in it requests the address you paste, which must point to this machine (`127.0.0.1`, `localhost`, or `[::1]`), so that pi's sign-in listener receives the code. Readiness checks run `pi auth check` without reading credentials or refreshing tokens. Edits keep a file's permissions. Updates and installs download from the Pi Rust releases, the extension marketplace, npm, or Git, as `pi` does; Claude plugin marketplaces and plugins are cloned from Git by the `claude-marketplace` extension. The plugin sends nothing anywhere else.
+The plugin runs `pi` and `git` on the daemon machine. It reads and writes pi's settings, workflow definitions, run directories, session files, and `mcp.json` files, the system prompt, context, skill, and prompt files you edit, reads the state files of the `background-tasks`, `goal`, and `timers` extensions, starts the workflows runner as a detached process, and signals a background task's process group when you stop it. It creates Paseo worktrees only when you ask for one, and Paseo agents only when you choose **Run in a new pi agent**. During an MCP sign-in it requests the address you paste, which must point to this machine (`127.0.0.1`, `localhost`, or `[::1]`), so that pi's sign-in listener receives the code. Readiness checks run `pi auth check` without reading credentials or refreshing tokens. Edits keep a file's permissions. Updates and installs download from the Pi Rust releases, the extension marketplace, npm, or Git, as `pi` does; Claude plugin marketplaces and plugins are cloned from Git by the `claude-marketplace` extension. Model discovery requests the endpoint you enter. Subscription sign-in sends the authorization exchange to the selected provider.
 
 Project workflows and settings follow pi's project trust: the plugin does not save project workflows where pi does not trust the directory.
 

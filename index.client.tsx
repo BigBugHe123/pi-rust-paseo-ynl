@@ -2,7 +2,7 @@ import { messages } from "./client/messages";
 import type { PluginClientContext, PluginCommandCapabilities } from "@getpaseo/plugin/client";
 import { piRustIcon } from "./client/brand";
 import { ChatPendingMessages, ChatPermissionControl, ChatSendControl, ChatToolsControl } from "./client/chat-policy";
-import { setClient, PANEL_ID, SCREEN_ID, type ManagerParams } from "./client/host";
+import { managerScreen, setClient, PANEL_ID, SCREEN_ID, type ManagerParams } from "./client/host";
 import { createWorktree } from "./client/workspaces";
 import { ManagerScreen, WorkflowsPanel } from "./client/manager";
 import { SettingsScreen } from "./client/settings";
@@ -23,9 +23,7 @@ import { isActive } from "./shared/runs";
 import { parseExtensionCommand, parseWorkflowCommand, WORKFLOW_USAGE, EXTENSION_USAGE } from "./shared/slash";
 
 function open(context: Pick<PluginCommandCapabilities, "openScreen">, params: ManagerParams = {}) {
-  const clean: Record<string, string> = {};
-  for (const [key, value] of Object.entries(params)) if (value) clean[key] = value;
-  context.openScreen({ screenId: SCREEN_ID, params: clean });
+  context.openScreen(managerScreen(params));
 }
 
 /** The one run that waits for approval, preferring runs in `cwd`. */

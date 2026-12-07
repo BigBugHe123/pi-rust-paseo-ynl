@@ -15,13 +15,14 @@ const require = createRequire(import.meta.url);
 export function startServer(demo, { bundle, port = 0 }) {
   const build = path.join(repo, ".test-build");
   const pi = require(`${build}/server/pi.js`);
-  const { pluginSettings } = require(`${build}/shared/contracts.js`);
   // The demo's home directory and a pi that lists no commands, so nothing from this machine shows.
   process.env.HOME = demo.root + HOME;
-  pi.applySettings({ ...pluginSettings.schema.parse({}), agentDir: demo.agentDir, piPath: demo.fakePi });
+  process.env.PI_CODING_AGENT_DIR = demo.agentDir;
+  process.env.PI_COMMAND = demo.fakePi;
   const { registerHandlers } = require(`${build}/server/handlers.js`);
   const registry = new Map();
-  registerHandlers({ handle: (contract, fn) => registry.set(contract.name, { contract, fn }) }, () => {});
+  const { ChatToolPolicyRuntime } = require(`${build}/server/chat-policy.js`);
+  registerHandlers({ handle: (contract, fn) => registry.set(contract.name, { contract, fn }) }, pi.withPiProvider, new ChatToolPolicyRuntime());
   const canned = fixtures();
 
   const toReal = (value) => {

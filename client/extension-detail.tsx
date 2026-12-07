@@ -34,13 +34,6 @@ const MANAGED_BY_TAB: Record<string, { tab: ManagerTab; labelKey: PiMessageKey; 
     titleKey: "manageMarketplacesAndPlugins",
     bodyKey: "claudeTabHelp",
   },
-  "subscription-router": {
-    tab: "subscriptions",
-    labelKey: "subscriptions",
-    icon: "Gauge",
-    titleKey: "manageAccountsAndPolicies",
-    bodyKey: "subscriptionsTabHelp",
-  },
   "context-include": {
     tab: "context",
     labelKey: "context",

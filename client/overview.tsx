@@ -7,7 +7,8 @@ import { View } from "react-native";
 import { chatToolDefaultsRpc } from "../shared/chat-policy";
 import {
   authCheckRpc,
-  defaultsWriteRpc,
+  defaultToolsWriteRpc,
+  PiThinkingLevelSchema,
   doctorRpc,
   extensionsListRpc,
   modelsRpc,
@@ -157,7 +158,7 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
   useEffect(reset, [defaults.provider, defaults.model, defaults.thinking]);
   const target: AuthTarget | null = defaults.model || defaults.provider ? { provider: defaults.provider, model: defaults.model } : null;
   const check = useRpcQuery(authCheckRpc, { targets: target ? [target] : [] }, { enabled: target !== null, staleTime: 60_000 });
-  const save = useRpcMutation(defaultsWriteRpc, {
+  const save = useRpcMutation(defaultToolsWriteRpc, {
     invalidates: ["pi.overview", "pi.auth.check", "pi.settings.tools.read", "pi.settings.read", chatToolDefaultsRpc.name],
     success: ({ refreshError }) => refreshError ? t("piDefaultsSavedWithRefreshError", { error: refreshError }) : t("piSessionDefaultsSaved"),
     onSuccess: () => setEditing(false),
@@ -242,7 +243,11 @@ function Defaults({ defaults }: { defaults: Overview["defaults"] }) {
                 setEditing(false);
               }}
             />
-            <Button label={t("save")} variant="primary" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate({ provider, model, thinking })} />
+            <Button label={t("save")} variant="primary" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate({
+              path: defaults.path,
+              model: provider.trim() || model.trim() ? { provider: provider.trim(), id: model.trim() } : null,
+              thinking: PiThinkingLevelSchema.safeParse(thinking).data ?? null,
+            })} />
           </Row>
         </Stack>
       ) : null}

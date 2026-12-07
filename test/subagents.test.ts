@@ -3,9 +3,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pluginSettings } from "../shared/contracts";
 import { subagentDefinition } from "../shared/subagents";
-import { applySettings } from "../server/pi";
 import { createSubagent, listSubagents } from "../server/subagents";
 
 test("creates Pi subagent definitions at global and project scope without replacing a definition", async (t) => {
@@ -14,7 +12,7 @@ test("creates Pi subagent definitions at global and project scope without replac
   const agentDir = path.join(root, "agent");
   const cwd = path.join(root, "workspace");
   await mkdir(cwd);
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   const agent = subagentDefinition.parse({
     name: "reviewer",
     description: "Review: check for \"bugs\" # all types",

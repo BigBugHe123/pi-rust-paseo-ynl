@@ -1,11 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   configuredModelsRpc,
   customModelDetailsRpc,
   defaultToolsReadRpc,
   defaultToolsWriteRpc,
-  manageCustomModelRpc,
+  editCustomModelRpc,
   modelsRpc,
+  removeModelProviderRpc,
 } from "../shared/contracts";
 import { chatToolDefaultsRpc } from "../shared/chat-policy";
 import { CustomModelEditor } from "./custom-model-editor";
@@ -17,18 +19,19 @@ const PAGE_SIZE = 20;
 
 export function ExistingModels() {
   const { t } = usePiTranslation();
+  const queries = useQueryClient();
   const [filter, setFilter] = useState("");
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [limits, setLimits] = useState<Record<string, number>>({});
   const [customOnly, setCustomOnly] = useState(false);
-  const [edit, setEdit] = useState<{
-    provider: string;
-    id: string;
-    action: "edit" | "remove";
-  } | null>(null);
-  const catalog = useRpcQuery(modelsRpc, { scope: "chat", refresh: true }, { staleTime: 300_000 });
+  const [removeProvider, setRemoveProvider] = useState<string>();
+  const [edit, setEdit] = useState<{ provider: string; id: string } | null>(null);
+  const catalog = useRpcQuery(modelsRpc, {}, { staleTime: 300_000 });
+  const refreshCatalog = useRpcMutation(modelsRpc, {
+    onSuccess: (data) => queries.setQueryData([modelsRpc.name, {}], data),
+  });
   const configured = useRpcQuery(configuredModelsRpc, {});
   const defaults = useRpcQuery(defaultToolsReadRpc, {});
-  const manage = useRpcMutation(manageCustomModelRpc, {
+  const saveModel = useRpcMutation(editCustomModelRpc, {
     invalidates: [
       modelsRpc.name,
       configuredModelsRpc.name,
@@ -36,6 +39,13 @@ export function ExistingModels() {
       "pi.auth.check",
     ],
     onSuccess: () => setEdit(null),
+  });
+  const remove = useRpcMutation(removeModelProviderRpc, {
+    invalidates: [modelsRpc.name, configuredModelsRpc.name, customModelDetailsRpc.name, "pi.auth.check"],
+    onSuccess: () => {
+      setEdit(null);
+      setRemoveProvider(undefined);
+    },
   });
   const saveDefault = useRpcMutation(defaultToolsWriteRpc, {
     invalidates: [
@@ -63,18 +73,32 @@ export function ExistingModels() {
         (!customOnly || custom) && `${provider}/${id} ${name}`.toLowerCase().includes(search),
     )
     .sort((a, b) => a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
+  const groups = new Map<string, typeof filtered>();
+  const connections = new Set(configured.data?.connections);
+  if (!customOnly) {
+    for (const provider of connections) {
+      if (provider.toLowerCase().includes(search)) groups.set(provider, []);
+    }
+  }
+  for (const model of filtered) {
+    const group = groups.get(model.provider);
+    if (group) group.push(model);
+    else groups.set(model.provider, [model]);
+  }
   const current = defaults.data?.model;
   const updateDefault = (model: { provider: string; id: string } | null) => {
     if (defaults.data) saveDefault.mutate({ path: defaults.data.path, model });
   };
   const error =
     catalog.error ??
+    refreshCatalog.error ??
     catalog.data?.error ??
     configured.error ??
     defaults.error ??
-    manage.error ??
+    saveModel.error ??
+    remove.error ??
     saveDefault.error;
-  const refreshError = manage.data?.refreshError ?? saveDefault.data?.refreshError;
+  const refreshError = remove.data?.refreshError ?? saveModel.data?.refreshError ?? saveDefault.data?.refreshError;
   return (
     <Card>
       <Row gap={8} justify="space-between" wrap>
@@ -88,16 +112,16 @@ export function ExistingModels() {
             variant={customOnly ? "primary" : "outline"}
             onPress={() => {
               setCustomOnly(!customOnly);
-              setLimit(PAGE_SIZE);
+              setLimits({});
             }}
           />
           <Button
             label={t("refresh")}
             small
             variant="outline"
-            disabled={catalog.isFetching || configured.isFetching}
+            disabled={catalog.isFetching || refreshCatalog.isPending || configured.isFetching}
             onPress={() => {
-              void catalog.refetch();
+              refreshCatalog.mutate({ refresh: true });
               void configured.refetch();
               void defaults.refetch();
             }}
@@ -109,7 +133,7 @@ export function ExistingModels() {
         value={filter}
         onChangeText={(value) => {
           setFilter(value);
-          setLimit(PAGE_SIZE);
+          setLimits({});
         }}
       />
       {current ? (
@@ -130,99 +154,111 @@ export function ExistingModels() {
       {error ? <ErrorBox error={error} /> : null}
       {refreshError ? <ErrorBox error={refreshError} /> : null}
       {catalog.isLoading || configured.isLoading ? <Spinner /> : null}
-      {!filtered.length && !catalog.isLoading && !configured.isLoading && !error ? (
+      {!groups.size && !catalog.isLoading && !configured.isLoading && !error ? (
         <Txt tone="muted">{t("noModelsMatch")}</Txt>
       ) : null}
-      {filtered.slice(0, limit).map(({ provider, id, name, custom, available }) => {
-        const active = current?.id === id && (!current.provider || current.provider === provider);
-        const editing = edit?.id === id && edit.provider === provider ? edit : null;
+      {[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([provider, group]) => {
+        const limit = Object.hasOwn(limits, provider) ? limits[provider] : search ? PAGE_SIZE : 0;
         return (
-          <Stack key={JSON.stringify([provider, id])} gap={8}>
-            <Row gap={10} justify="space-between" wrap>
-              <Stack gap={3}>
-                <Row gap={8} wrap>
-                  <Txt weight="600">{name}</Txt>
-                  {custom ? <Badge label={t("existingModelsCustomBadge")} /> : null}
-                  {active ? <Badge label={t("defaultModel")} /> : null}
-                </Row>
-                <Txt size="xs" tone="muted" mono>
-                  {provider}/{id}
-                </Txt>
-              </Stack>
-              <Row gap={6} wrap>
-                {available && !active ? (
+          <Card key={provider}>
+            <Row justify="space-between" gap={8} wrap>
+              <Txt weight="600">{provider} · {group.length}</Txt>
+              <Row gap={8} wrap>
+                {group.length ? (
                   <Button
-                    label={t("existingModelsMakeDefault")}
-                    variant="outline"
+                    label={t(limit ? "existingModelsCollapse" : "existingModelsExpand")}
                     small
-                    disabled={!defaults.data || saveDefault.isPending}
-                    onPress={() => updateDefault({ provider, id })}
+                    variant="outline"
+                    onPress={() => setLimits((previous) => ({ ...previous, [provider]: limit ? 0 : PAGE_SIZE }))}
                   />
                 ) : null}
-                {custom ? (
-                  <>
-                    <Button
-                      label={t("edit")}
-                      variant="outline"
-                      small
-                      disabled={manage.isPending}
-                      onPress={() => setEdit({ provider, id, action: "edit" })}
-                    />
-                    <Button
-                      label={t("delete")}
-                      variant="outline"
-                      small
-                      disabled={manage.isPending}
-                      onPress={() => setEdit({ provider, id, action: "remove" })}
-                    />
-                  </>
+                {connections.has(provider) ? (
+                  <Button
+                    label={t("existingModelsRemoveGroup")}
+                    small
+                    variant="outline"
+                    disabled={remove.isPending || saveModel.isPending}
+                    onPress={() => {
+                      setEdit(null);
+                      setRemoveProvider(provider);
+                    }}
+                  />
                 ) : null}
               </Row>
             </Row>
-            {editing?.action === "edit" ? (
-              <CustomModelEditor
-                provider={provider}
-                id={id}
-                pending={manage.isPending}
-                onCancel={() => setEdit(null)}
-                onSave={(changes) =>
-                  manage.mutate({ provider, id, action: { type: "edit", changes } })
-                }
-              />
-            ) : editing ? (
-              <>
-                <Txt>
-                  {t(active ? "existingModelsRemoveDefault" : "existingModelsRemoveConfirm", {
-                    model: `${provider}/${id}`,
-                  })}
-                </Txt>
+            {removeProvider === provider ? (
+              <Stack gap={8}>
+                <Txt>{t("existingModelsRemoveGroupConfirm", { provider })}</Txt>
                 <Row gap={8} justify="flex-end" wrap>
-                  <Button
-                    label={t("cancel")}
-                    variant="ghost"
-                    disabled={manage.isPending}
-                    onPress={() => setEdit(null)}
-                  />
-                  <Button
-                    label={t("delete")}
-                    variant="primary"
-                    busy={manage.isPending}
-                    disabled={manage.isPending}
-                    onPress={() => manage.mutate({ provider, id, action: { type: "remove" } })}
-                  />
+                  <Button label={t("cancel")} variant="ghost" disabled={remove.isPending}
+                    onPress={() => setRemoveProvider(undefined)} />
+                  <Button label={t("existingModelsRemoveGroup")} variant="primary" busy={remove.isPending}
+                    onPress={() => remove.mutate({ provider })} />
                 </Row>
-              </>
+              </Stack>
             ) : null}
-          </Stack>
+            {group.slice(0, limit).map(({ provider, id, name, custom, available }) => {
+              const active = current?.id === id && (!current.provider || current.provider === provider);
+              const editing = edit?.id === id && edit.provider === provider;
+              return (
+                <Stack key={JSON.stringify([provider, id])} gap={8}>
+                  <Row gap={10} justify="space-between" wrap>
+                    <Stack gap={3}>
+                      <Row gap={8} wrap>
+                        <Txt weight="600">{name}</Txt>
+                        <Badge label={t(custom ? "existingModelsCustomBadge" : "existingModelsCatalogBadge")} />
+                        {active ? <Badge label={t("defaultModel")} /> : null}
+                      </Row>
+                      <Txt size="xs" tone="muted" mono>
+                        {id}
+                      </Txt>
+                    </Stack>
+                    <Row gap={6} wrap>
+                      {available && !active ? (
+                        <Button
+                          label={t("existingModelsMakeDefault")}
+                          variant="outline"
+                          small
+                          disabled={!defaults.data || saveDefault.isPending}
+                          onPress={() => updateDefault({ provider, id })}
+                        />
+                      ) : null}
+                      {custom ? (
+                        <Button
+                          label={t("edit")}
+                          variant="outline"
+                          small
+                          disabled={saveModel.isPending || remove.isPending}
+                          onPress={() => {
+                            setRemoveProvider(undefined);
+                            setEdit({ provider, id });
+                          }}
+                        />
+                      ) : null}
+                    </Row>
+                  </Row>
+                  {editing ? (
+                    <CustomModelEditor
+                      provider={provider}
+                      id={id}
+                      pending={saveModel.isPending}
+                      onCancel={() => setEdit(null)}
+                      onSave={(changes) => saveModel.mutate({ provider, id, changes })}
+                    />
+                  ) : null}
+                </Stack>
+              );
+            })}
+            {limit > 0 && group.length > limit ? (
+              <Button
+                label={t("customModelShowMore")}
+                variant="outline"
+                onPress={() => setLimits((previous) => ({ ...previous, [provider]: limit + PAGE_SIZE }))}
+              />
+            ) : null}
+          </Card>
         );
       })}
-      {filtered.length > limit ? (
-        <Button
-          label={t("customModelShowMore")}
-          variant="outline"
-          onPress={() => setLimit(limit + PAGE_SIZE)}
-        />
-      ) : null}
     </Card>
   );
 }

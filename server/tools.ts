@@ -3,11 +3,11 @@ import { defineAgentTool, type AgentToolDefinition } from "@getpaseo/plugin/serv
 import { z } from "zod";
 import { EXTENSION_ACTIONS } from "../shared/contracts";
 import { isActive, statusLabel } from "../shared/runs";
-import { formatDuration, normalizeWorkflow, parseWorkflow, resolveAskModels, slug, workflowInputs } from "../shared/workflow";
+import { formatDuration, parseWorkflow, slug, workflowInputs } from "../shared/workflow";
 import { runExtensionCommand } from "./extensions";
 import { extensionCommand, extensionInfo, listExtensions, searchExtensions } from "./manage";
-import { appendRunCard, controlRun, getRun, listRuns, startRun, steerRun } from "./runs";
-import { currentSettings } from "./pi";
+import { controlRun, getRun, listRuns, startRunRpc, steerRun } from "./runs";
+import { currentSettings } from "./settings";
 import { createRunWorktree } from "./where";
 import { deleteWorkflow, findWorkflow, getWorkflow, loadWorkflows, saveWorkflow } from "./workflows";
 
@@ -41,7 +41,7 @@ const workflowInput = z.object({
     .record(z.string(), z.string())
     .optional()
     .describe('Models for steps marked "ask": key -1 for the workflow default, else the step index'),
-  background: z.boolean().optional().describe("For run: keep the run going when Paseo's plugin stops. Default true"),
+  background: z.boolean().optional().describe("For run: keep the run going when Paseo's plugin stops. Defaults to the workflow and plugin settings"),
   worktree: z
     .union([z.boolean(), z.string()])
     .optional()
@@ -121,9 +121,6 @@ export const workflowsTool = defineAgentTool({
         } else {
           return text("run needs a name or a workflow.", true);
         }
-        const models: Record<string, string | null> = {};
-        for (const [key, value] of Object.entries(input.models ?? {})) models[key] = value;
-        workflow = resolveAskModels(normalizeWorkflow(workflow), models);
         let runCwd = cwd;
         let where = cwd;
         if (input.worktree) {
@@ -131,15 +128,15 @@ export const workflowsTool = defineAgentTool({
           runCwd = created.directory;
           where = `a new worktree, ${created.directory}`;
         }
-        const id = await startRun({
+        const { id } = await startRunRpc({
           workflow,
           cwd: runCwd,
           inputs: input.inputs ?? {},
-          background: input.background ?? true,
+          models: input.models,
+          background: input.background,
           origin: "agent",
           agentId: agent.id,
-        });
-        await appendRunCard(paseo, agent.id, id, workflow.name);
+        }, paseo);
         const report = currentSettings().reportToAgent ? " You get its report when it ends." : "";
         return text(`Started run ${id} of ${workflow.name} in ${where}.${report} Use status with the id to check it.`);
       }

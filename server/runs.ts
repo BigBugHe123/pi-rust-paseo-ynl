@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 // Workflow runs through the runner's file protocol (extensions/workflows/src/{runs,control,app}.rs):
 // the runner owns `run.json`; the plugin reads it, queues commands in `commands/`, and passes
 // messages to the working agent through `inbox/`. Starting or resuming a run spawns
@@ -39,7 +40,9 @@ import {
   type Workflow,
 } from "../shared/workflow";
 import { exists, listDir, prettyJson, readJson, readTail, readText, writeAtomic } from "./fsutil";
-import { agentDir, currentSettings, expandHome, piBinary, piEnv, requirePi, which } from "./pi";
+import { agentDir, expandHome, piEnv, which } from "./pi";
+import { piExecutable } from "./pi-cli";
+import { currentSettings } from "./settings";
 import { findWorkflow, loadCatalog, plannerAvailable, workflowsRoot } from "./workflows";
 
 const REPORT_SCHEMA = `{
@@ -205,7 +208,7 @@ interface CachedRun {
   heartbeatMs: number;
 }
 
-const runCache = new Map<string, CachedRun>();
+const runCaches = new Map<string, Map<string, CachedRun>>();
 
 /** Identifies a version of a file: a rename replaces the inode, and a write changes the time or size. */
 async function fileStamp(file: string): Promise<string> {
@@ -214,7 +217,7 @@ async function fileStamp(file: string): Promise<string> {
 }
 
 /** A run's summary, read again only when its `run.json` or link file changed. */
-async function cachedSummary(id: string): Promise<RunSummary | null> {
+async function cachedSummary(id: string, runCache: Map<string, CachedRun>): Promise<RunSummary | null> {
   const dir = runDir(id);
   const key = (await Promise.all([fileStamp(path.join(dir, "run.json")), fileStamp(path.join(dir, PASEO_FILE))])).join("/");
   let entry = runCache.get(id);
@@ -235,10 +238,16 @@ async function cachedSummary(id: string): Promise<RunSummary | null> {
 
 /** Every run, newest first. */
 export async function allRuns(): Promise<RunSummary[]> {
-  const ids = (await listDir(runsDir())).filter((name) => name.startsWith("wf-"));
+  const directory = runsDir();
+  let runCache = runCaches.get(directory);
+  if (!runCache) {
+    runCache = new Map();
+    runCaches.set(directory, runCache);
+  }
+  const ids = (await listDir(directory)).filter((name) => name.startsWith("wf-"));
   const present = new Set(ids);
   for (const id of runCache.keys()) if (!present.has(id)) runCache.delete(id);
-  const runs = (await Promise.all(ids.map(cachedSummary))).filter((run): run is RunSummary => run !== null);
+  const runs = (await Promise.all(ids.map((id) => cachedSummary(id, runCache)))).filter((run): run is RunSummary => run !== null);
   return runs.sort((a, b) => b.startedMs - a.startedMs);
 }
 
@@ -338,7 +347,7 @@ export async function approveRun(id: string, decision: Decision): Promise<string
 /** A background run keeps going when its owner stops; a foreground run follows this plugin. */
 export async function setBackground(id: string, background: boolean): Promise<string> {
   const { raw } = await activeRun(id);
-  touchLiveness();
+  await touchLiveness();
   await sendCommand(id, { type: "mode", background, owner: process.pid });
   return background
     ? `${raw.workflow.name} runs in the background.`
@@ -389,8 +398,8 @@ function livenessFile(): string {
 }
 
 /** Keeps `sessions/<pid>` fresh, so runs this plugin owns see their owner alive. */
-export function touchLiveness(): void {
-  void writeAtomic(livenessFile(), String(Date.now())).catch(() => {});
+export async function touchLiveness(): Promise<void> {
+  await writeAtomic(livenessFile(), String(Date.now()));
 }
 
 async function ownerAlive(owner: number): Promise<boolean> {
@@ -405,11 +414,13 @@ async function ownerAlive(owner: number): Promise<boolean> {
 interface RunnerCommand {
   command: string;
   args: string[];
+  env?: Record<string, string>;
 }
 
 interface NativeEntry {
-  command?: string;
+  command: string;
   args?: string[];
+  env?: Record<string, string>;
 }
 
 interface PackageJson {
@@ -445,12 +456,17 @@ export async function workflowsExtension(): Promise<{ installed: boolean; versio
   if (configured) {
     return { installed: true, version, runner: { command: path.resolve(expandHome(configured)), args: ["workflows"] }, error: null };
   }
-  const native = found?.manifest.pi?.native?.find((entry) => entry.args?.includes("workflows")) ?? found?.manifest.pi?.native?.[0];
-  if (native?.command && (await exists(native.command))) {
-    return { installed: true, version, runner: { command: native.command, args: native.args ?? ["workflows"] }, error: null };
+  if (found) {
+    const native = found.manifest.pi?.native?.find((entry) => entry.args?.[0] === "workflows");
+    if (native?.command) {
+      const program = path.resolve(path.dirname(found.file), native.command);
+      const command = which(process.platform === "win32" && !path.extname(program) ? program + ".exe" : program);
+      if (command) return { installed: true, version, runner: { command, args: native.args ?? [], env: native.env }, error: null };
+    }
+  } else {
+    const command = which("pi-rust-ext");
+    if (command) return { installed: false, version, runner: { command, args: ["workflows"] }, error: null };
   }
-  const onPath = which("pi-rust-ext");
-  if (onPath) return { installed: Boolean(found), version, runner: { command: onPath, args: ["workflows"] }, error: null };
   return {
     installed: Boolean(found),
     version,
@@ -461,14 +477,12 @@ export async function workflowsExtension(): Promise<{ installed: boolean; versio
   };
 }
 
-async function spawnRunner(dir: string, cwd: string): Promise<void> {
-  const { runner, error } = await workflowsExtension();
-  if (!runner) throw new Error(error ?? "The workflows runner was not found.");
+async function spawnRunner(dir: string, cwd: string, runner: RunnerCommand): Promise<void> {
   const log = openSync(path.join(dir, "runner.log"), "w");
   try {
     const child = spawn(runner.command, [...runner.args, "--runner", dir], {
       cwd: (await exists(cwd)) ? cwd : undefined,
-      env: piEnv(),
+      env: piEnv(runner.env),
       detached: true,
       stdio: ["ignore", "ignore", log],
     });
@@ -483,9 +497,9 @@ async function spawnRunner(dir: string, cwd: string): Promise<void> {
 }
 
 /** Starts the runner of a run whose active `run.json` is written; when it cannot start, the run fails with the error. */
-async function launchRunner(dir: string, cwd: string, state: RawRun): Promise<void> {
+async function launchRunner(dir: string, cwd: string, state: RawRun, runner: RunnerCommand): Promise<void> {
   try {
-    await spawnRunner(dir, cwd);
+    await spawnRunner(dir, cwd, runner);
   } catch (error) {
     const failed: RawRun = { ...state, status: "failed", error: (error as Error).message, endedMs: Date.now() };
     await writeAtomic(path.join(dir, "run.json"), prettyJson(failed));
@@ -532,7 +546,7 @@ export async function startRun(request: StartRequest): Promise<string> {
   for (const [key, value] of Object.entries(request.inputs)) inputs[key] = value.trim();
   const missing = workflowInputs(workflow).filter((name) => !inputs[name]);
   if (missing.length > 0) throw new Error(`missing inputs: ${missing.join(", ")}`);
-  const pi = requirePi();
+  const pi = await piExecutable();
   const catalog = await loadCatalog(cwd);
   const unknown = new Set<string>();
   for (const step of workflow.steps) {
@@ -541,7 +555,8 @@ export async function startRun(request: StartRequest): Promise<string> {
   }
   const missingSkills = [...unknown].filter((name) => !catalog.skills[name]).sort();
   if (missingSkills.length > 0) throw new Error(`unknown skills: ${missingSkills.join(", ")}`);
-  if (!(await workflowsExtension()).runner) throw new Error((await workflowsExtension()).error ?? "no runner");
+  const { runner, error } = await workflowsExtension();
+  if (!runner) throw new Error(error ?? "The workflows runner was not found.");
   const available = workflow.mode === "dynamic" ? await plannerAvailable(cwd, catalog) : undefined;
 
   const id = await newRunId();
@@ -577,8 +592,8 @@ export async function startRun(request: StartRequest): Promise<string> {
   await writeAtomic(path.join(dir, "run.json"), prettyJson(state));
   const link: PaseoLink = { agentId: request.agentId, origin: request.origin };
   await writeAtomic(path.join(dir, PASEO_FILE), prettyJson(link));
-  touchLiveness();
-  await launchRunner(dir, cwd, state);
+  await touchLiveness();
+  await launchRunner(dir, cwd, state, runner);
   return id;
 }
 
@@ -588,6 +603,8 @@ export async function resumeRun(id: string): Promise<void> {
   const status = raw.status ?? "running";
   if (isActive(status) && !stale(raw)) throw new Error(`Run ${id} is still ${status}.`);
   if (status === "done") throw new Error(`Run ${id} is done.`);
+  const { runner, error } = await workflowsExtension();
+  if (!runner) throw new Error(error ?? "The workflows runner was not found.");
   const cwd = raw.cwd ?? process.cwd();
   const catalog = await loadCatalog(cwd);
   const now = Date.now();
@@ -606,19 +623,19 @@ export async function resumeRun(id: string): Promise<void> {
     approval: null,
     owner: process.pid,
     heartbeatMs: now,
-    pi: piBinary() ?? raw.pi,
+    pi: await piExecutable(),
     catalog: { skills: catalog.skills, mcpServers: catalog.mcpServers },
     steps,
   };
   if (raw.workflow?.mode === "dynamic") next.available = await plannerAvailable(cwd, catalog);
   await writeAtomic(path.join(dir, "run.json"), prettyJson(next));
-  touchLiveness();
-  await launchRunner(dir, cwd, next);
+  await touchLiveness();
+  await launchRunner(dir, cwd, next, runner);
 }
 
 export async function startRunRpc(
   input: RpcInput<typeof runStartRpc>,
-  paseo: PaseoApi | null,
+  paseo: PaseoApi,
 ): Promise<RpcOutput<typeof runStartRpc>> {
   let workflow: Workflow;
   if (input.workflow) {
@@ -639,7 +656,7 @@ export async function startRunRpc(
     origin: input.origin ?? "user",
     agentId: input.agentId ?? null,
   });
-  if (input.agentId && paseo) await appendRunCard(paseo, input.agentId, id, workflow.name);
+  if (input.agentId) await appendRunCard(paseo, input.agentId, id, workflow.name);
   return { id };
 }
 
@@ -654,7 +671,7 @@ async function postRunCard(paseo: PaseoApi, agentId: string, runId: string, work
 }
 
 /** Adds the card of a run that starts; when that fails, the watcher adds it when the run ends. */
-export async function appendRunCard(paseo: PaseoApi, agentId: string, runId: string, workflow: string): Promise<void> {
+async function appendRunCard(paseo: PaseoApi, agentId: string, runId: string, workflow: string): Promise<void> {
   try {
     await postRunCard(paseo, agentId, runId, workflow);
   } catch (error) {
@@ -713,7 +730,7 @@ interface Watched {
  * that started the run, as pi reports a run to the agent that started it. A card or report that
  * fails is retried on later ticks.
  */
-export function createRunWatcher(getPaseo: () => PaseoApi | null): { tick: () => Promise<void>; watched: () => string[] } {
+export function createRunWatcher(paseo: PaseoApi): { tick: () => Promise<void>; watched: () => string[] } {
   const runs = new Map<string, Watched>();
 
   const deliver = async (paseo: PaseoApi, id: string, delivery: Delivery): Promise<void> => {
@@ -765,8 +782,6 @@ export function createRunWatcher(getPaseo: () => PaseoApi | null): { tick: () =>
   const tick = async (): Promise<void> => {
     const ids = new Set((await listDir(runsDir())).filter((id) => id.startsWith("wf-")));
     for (const id of runs.keys()) if (!ids.has(id)) runs.delete(id);
-    const paseo = getPaseo();
-    if (!paseo) return;
     for (const id of ids) {
       const delivery = runs.get(id)?.delivery;
       if (delivery) await deliver(paseo, id, delivery);
@@ -778,26 +793,25 @@ export function createRunWatcher(getPaseo: () => PaseoApi | null): { tick: () =>
 }
 
 /** Runs the run watcher every few seconds and keeps this plugin's liveness file fresh. */
-export function startWatcher(getPaseo: () => PaseoApi | null): () => void {
-  const watcher = createRunWatcher(getPaseo);
-  let busy = false;
-  const tick = async () => {
-    touchLiveness();
-    if (busy) return;
-    busy = true;
-    try {
+export function startWatcher(paseo: PaseoApi): () => Promise<void> {
+  const watcher = createRunWatcher(paseo);
+  let active: Promise<void> | undefined;
+  const tick = () => {
+    active ??= (async () => {
+      await touchLiveness();
       await watcher.tick();
-    } catch (error) {
-      console.error("run watcher:", (error as Error).message);
-    } finally {
-      busy = false;
-    }
+    })().catch((error) => console.error("run watcher:", (error as Error).message)).finally(() => {
+      active = undefined;
+    });
   };
-  touchLiveness();
-  const timer = setInterval(() => void tick(), TOUCH_EVERY_MS);
-  return () => {
+  tick();
+  const timer = setInterval(tick, TOUCH_EVERY_MS);
+  timer.unref();
+  return AsyncLocalStorage.bind(async () => {
     clearInterval(timer);
-  };
+    await active;
+    await releaseRuns();
+  });
 }
 
 /** When the plugin stops, its foreground runs stop as interrupted, as when pi quits. */
@@ -809,6 +823,7 @@ export async function releaseRuns(): Promise<void> {
     await sendCommand(id, { type: "interrupt" }).catch(() => {});
   }
   await fs.rm(livenessFile(), { force: true }).catch(() => {});
+  runCaches.delete(runsDir());
 }
 
 export async function activeCounts(): Promise<{ active: number; approvals: number }> {

@@ -20,8 +20,7 @@ import { RunsList } from "./runs";
 import { SessionsTab } from "./sessions";
 import { SessionDefaultsSettings } from "./settings";
 import { SkillsTab } from "./skills";
-import { SubscriptionsTab } from "./subscriptions";
-import { Badge, BrandMark, FitWidth, Row, Stack, TabBar, Txt, UiProvider, shortPath, useUi, type Navigation } from "./ui";
+import { Badge, BrandMark, FitWidth, Row, Stack, TabBar, Txt, UiProvider, shortPath, useUi } from "./ui";
 import { WorkflowsTab } from "./workflows";
 import { kindIcon, useWorkspaceIndex, WorkspaceChip, WorkspacePickerModal } from "./workspaces";
 
@@ -31,7 +30,6 @@ const TABS: readonly { id: ManagerTab; labelKey: PiMessageKey; icon: string }[] 
   { id: "defaults", labelKey: "piSessionDefaults", icon: "SlidersHorizontal" },
   { id: "extensions", labelKey: "extensions", icon: "Puzzle" },
   { id: "mcp", labelKey: "mcp", icon: "Plug" },
-  { id: "subscriptions", labelKey: "subscriptions", icon: "Gauge" },
   { id: "plugins", labelKey: "claudePlugins", icon: "Store" },
   { id: "skills", labelKey: "skills", icon: "Sparkles" },
   { id: "context", labelKey: "context", icon: "ScrollText" },
@@ -57,7 +55,7 @@ function runsBadge(counts: { active: number; approvals: number }) {
 
 export function ManagerScreen({ theme, layout, params, navigation }: PluginScreenProps) {
   return (
-    <UiProvider theme={theme} compact={layout.compact} navigation={navigation as Navigation | undefined}>
+    <UiProvider theme={theme} compact={layout.compact} navigation={navigation}>
       <FitWidth style={{ flex: 1 }}>
         <Manager params={params} />
       </FitWidth>
@@ -184,7 +182,6 @@ function Manager({ params }: { params: Record<string, string> }) {
           {tab === "defaults" ? <SessionDefaultsSettings /> : null}
           {tab === "extensions" ? <ExtensionsTab cwd={cwd} onNavigate={setTab} /> : null}
           {tab === "mcp" ? <McpTab cwd={cwd} /> : null}
-          {tab === "subscriptions" ? <SubscriptionsTab /> : null}
           {tab === "plugins" ? <PluginsTab cwd={cwd} /> : null}
           {tab === "skills" ? <SkillsTab cwd={cwd} onOpenPlugins={() => setTab("plugins")} /> : null}
           {tab === "context" ? <ContextTab cwd={cwd} /> : null}
@@ -202,7 +199,7 @@ type PanelTab = "workflows" | "runs";
 
 export function WorkflowsPanel({ theme, layout, workspaceId, navigation }: PluginWorkspacePanelProps) {
   return (
-    <UiProvider theme={theme} compact={layout.compact} navigation={navigation as Navigation | undefined}>
+    <UiProvider theme={theme} compact={layout.compact} navigation={navigation}>
       <FitWidth style={{ flex: 1 }}>
         <Panel workspaceId={workspaceId} />
       </FitWidth>

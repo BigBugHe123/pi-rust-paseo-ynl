@@ -1,23 +1,28 @@
 import path from "node:path";
-import { mkdir, rmdir } from "node:fs/promises";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { z } from "zod";
 import {
   customModelDetailsRpc,
+  discoverModelsRpc,
+  type discoverConfiguredModelRpc,
   CUSTOM_MODEL_DEFAULT_CONTEXT,
   CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
   MODEL_COST_FIELDS,
   type addCustomModelRpc,
   type configuredModelsRpc,
   type importModelsRpc,
-  type manageCustomModelRpc,
+  type editCustomModelRpc,
+  type removeModelProviderRpc,
   type setModelProviderKeyRpc,
 } from "../shared/contracts";
 import { THINKING_LEVELS } from "../shared/workflow";
 import { refreshPiModels } from "./default-tools";
-import { listModels, readSettingsFile, writeSettingsFile } from "./manage";
+import { readText, withPiConfigLock } from "./fsutil";
+import { listModels } from "./manage";
+import { parseConfigObject, readSettingsFile, writeJsonFile } from "./pi-config";
 import type { PaseoApi } from "./paseo";
-import { providerAgentDir } from "./pi";
+import { agentDir, piEnv } from "./pi";
+import { discoverModels } from "./model-discovery";
 
 const record = z.record(z.string(), z.unknown());
 
@@ -25,69 +30,78 @@ const providersSchema = z.record(
   z.string(),
   z
     .object({
-      baseUrl: z.string().optional(),
-      api: z.string().optional(),
-      apiKey: z.string().optional(),
-      headers: z.record(z.string(), z.string()).optional(),
-      models: z.array(z.object({ id: z.string() }).passthrough()).optional(),
+      baseUrl: z.string().nullish(),
+      api: z.string().nullish(),
+      apiKey: z.string().nullish(),
+      headers: z.record(z.string(), z.string()).nullish(),
+      models: z.array(z.object({ id: z.string() }).passthrough()).nullish(),
     })
     .passthrough(),
 );
 
 type Providers = z.infer<typeof providersSchema>;
-type ProviderConnection = Pick<RpcInput<typeof addCustomModelRpc>, "provider" | "baseUrl" | "api">;
+type ProviderConnection = RpcInput<typeof discoverModelsRpc> & { provider: string };
 type ModelHeaders = RpcInput<typeof addCustomModelRpc>["headers"];
 
-async function modelConfigFile(paseo: PaseoApi): Promise<string> {
-  return path.join(await providerAgentDir(paseo), "models.json");
+function modelConfigFile(): string {
+  return path.join(agentDir(), "models.json");
 }
 
 async function readModelConfig(file: string) {
-  const config = await readSettingsFile(file);
-  return { config, providers: providersSchema.parse(config.providers ?? {}) };
+  const text = await readText(file);
+  // Pi accepts line and block comments in models.json.
+  const json = text?.replace(/"(?:[^"\\]|\\[\s\S])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) =>
+    token.startsWith("/") ? "" : token,
+  ) ?? null;
+  const config = parseConfigObject(file, json);
+  return { config, providers: providersSchema.default({}).parse(config.providers) };
 }
 
 async function updateModelConfig(
   file: string,
   paseo: PaseoApi,
   update: (providers: Providers) => void | false,
+  keyProvider?: string,
 ) {
-  const written = await writeSettingsFile(
-    file,
-    async () => {
+  let written: boolean;
+  if (keyProvider) {
+    written = await updateSavedConnection(path.dirname(file), keyProvider, (providers, stored) => {
+      assertApiKeyConnection(stored);
+      return update(providers) !== false;
+    });
+  } else {
+    written = await writeJsonFile(file, async () => {
       const { config, providers } = await readModelConfig(file);
-      if (update(providers) === false) return undefined;
-      return { ...config, providers };
-    },
-    0o600,
-  );
+      return update(providers) === false ? undefined : { ...config, providers };
+    }, { mode: 0o600 });
+  }
   return { path: file, refreshError: written ? await refreshPiModels(paseo) : undefined };
 }
 
-function assertProviderConnection(
-  existing: Providers[string] | undefined,
-  input: ProviderConnection,
-  apiKey?: string,
-) {
-  if (!existing) return;
+function updateProviderConnection(existing: Providers[string] | undefined, input: ProviderConnection): Providers[string] {
   if (
-    (existing.baseUrl && existing.baseUrl !== input.baseUrl) ||
-    (existing.api && existing.api !== input.api) ||
-    (apiKey && existing.apiKey !== apiKey)
+    (existing?.baseUrl && existing.baseUrl.replace(/\/$/, "") !== input.baseUrl.replace(/\/$/, "")) ||
+    (existing?.api && existing.api !== input.api) ||
+    (input.apiKey && existing?.apiKey && existing.apiKey !== input.apiKey)
   ) {
     throw new Error(
       `Provider ${input.provider} has different connection settings. Use its existing settings or enter a new provider ID.`,
     );
   }
+  return {
+    ...existing,
+    apiKey: input.apiKey || existing?.apiKey,
+    headers: mergeHeaders(existing?.headers, input.providerHeaders),
+  };
 }
 
-function mergeHeaders<Value>(existing: Record<string, Value> | undefined, headers: ModelHeaders) {
+function mergeHeaders(existing: Record<string, string> | null | undefined, headers: ModelHeaders) {
   if (!headers?.length) return existing;
   const updates = new Map(headers.map(({ name, value }) => [name.toLowerCase(), { name, value }]));
-  const previous = Object.entries<Value>(existing ?? {}).filter(
+  const previous = Object.entries(existing ?? {}).filter(
     ([name]) => !updates.has(name.toLowerCase()),
   );
-  return Object.fromEntries<Value | string>([
+  return Object.fromEntries([
     ...previous,
     ...Array.from(updates.values(), ({ name, value }) => [name, value] as const),
   ]);
@@ -105,18 +119,16 @@ export async function addCustomModel(
   input: RpcInput<typeof addCustomModelRpc>,
   paseo: PaseoApi,
 ): Promise<RpcOutput<typeof addCustomModelRpc>> {
-  return updateModelConfig(await modelConfigFile(paseo), paseo, (providers) => {
+  return updateModelConfig(modelConfigFile(), paseo, (providers) => {
     const existing = Object.hasOwn(providers, input.provider)
       ? providers[input.provider]
       : undefined;
     if (existing?.models?.some((model) => model.id === input.id)) {
       throw new Error(`Model ${input.provider}/${input.id} already exists.`);
     }
-    assertProviderConnection(existing, input, input.apiKey);
-    const provider = existing ?? { apiKey: input.apiKey || undefined };
+    const provider = updateProviderConnection(existing, input);
     providers[input.provider] = {
       ...provider,
-      headers: mergeHeaders(existing?.headers, input.providerHeaders),
       models: [
         ...(provider.models ?? []),
         {
@@ -128,21 +140,21 @@ export async function addCustomModel(
           maxTokens: input.maxTokens,
           cost: input.cost && mergeCost(input.cost),
           headers: mergeHeaders(undefined, input.headers),
-          api: input.modelApi ?? (existing?.api ? undefined : input.api),
-          baseUrl: input.modelBaseUrl ?? (existing?.baseUrl ? undefined : input.baseUrl),
+          api: input.modelApi ?? (provider.api ? undefined : input.api),
+          baseUrl: input.modelBaseUrl ?? (provider.baseUrl ? undefined : input.baseUrl),
           thinkingLevelMap: input.thinkingLevelMap,
         },
       ],
     };
-  });
+  }, input.apiKey ? input.provider : undefined);
 }
 
 export async function importModels(
   input: RpcInput<typeof importModelsRpc>,
   paseo: PaseoApi,
 ): Promise<RpcOutput<typeof importModelsRpc>> {
-  const file = await modelConfigFile(paseo);
-  const catalog = await listModels({ directory: path.dirname(file) });
+  const file = modelConfigFile();
+  const catalog = await listModels();
   const registered = new Set(
     catalog.filter((model) => model.provider === input.provider).map(({ id }) => id),
   );
@@ -151,8 +163,8 @@ export async function importModels(
     const existing = Object.hasOwn(providers, input.provider)
       ? providers[input.provider]
       : undefined;
-    assertProviderConnection(existing, input);
-    const models = [...(existing?.models ?? [])];
+    const provider = updateProviderConnection(existing, input);
+    const models = [...(provider.models ?? [])];
     for (const { id } of models) registered.add(id);
     for (const model of input.models) {
       if (registered.has(model.id)) continue;
@@ -162,8 +174,8 @@ export async function importModels(
       models.push({
         id: model.id,
         name: model.name || model.id,
-        baseUrl: input.baseUrl,
-        api: input.api,
+        baseUrl: provider.baseUrl ? undefined : input.baseUrl,
+        api: provider.api ? undefined : input.api,
         contextWindow: model.contextWindow,
         maxTokens:
           model.maxTokens !== undefined || maxTokens !== CUSTOM_MODEL_DEFAULT_MAX_TOKENS
@@ -171,35 +183,36 @@ export async function importModels(
             : undefined,
         reasoning: model.reasoning,
         thinkingLevelMap: model.thinkingLevelMap,
-        input: model.imageInput ? ["text", "image"] : undefined,
+        input: model.imageInput === undefined ? undefined : model.imageInput ? ["text", "image"] : ["text"],
       });
       added++;
     }
-    const apiKey = input.apiKey || existing?.apiKey;
-    const headers = mergeHeaders(existing?.headers, input.providerHeaders);
     if (
       !added &&
-      apiKey === existing?.apiKey &&
-      JSON.stringify(headers) === JSON.stringify(existing?.headers)
+      provider.apiKey === existing?.apiKey &&
+      JSON.stringify(provider.headers) === JSON.stringify(existing?.headers)
     ) {
       return false;
     }
     providers[input.provider] = {
-      ...existing,
-      apiKey,
-      headers,
+      ...provider,
       models: models.length ? models : undefined,
     };
-  });
+  }, input.apiKey ? input.provider : undefined);
   return { ...result, added };
 }
 
 export async function configuredModels(
   _input: RpcInput<typeof configuredModelsRpc>,
-  paseo: PaseoApi,
 ): Promise<RpcOutput<typeof configuredModelsRpc>> {
-  const { providers } = await readModelConfig(await modelConfigFile(paseo));
+  const directory = agentDir();
+  const { providers } = await readModelConfig(modelConfigFile());
+  const credentials = await readSettingsFile(path.join(directory, "auth.json"));
   return {
+    connections: [...new Set([
+      ...Object.keys(providers),
+      ...Object.entries(credentials).filter(([, entry]) => record.safeParse(entry).data?.type === "api_key").map(([id]) => id),
+    ])],
     models: Object.entries(providers).flatMap(([provider, entry]) =>
       (entry.models ?? []).map((model) => ({
         provider,
@@ -210,7 +223,7 @@ export async function configuredModels(
   };
 }
 
-function visibleBaseUrl(value?: string): string | undefined {
+function visibleBaseUrl(value?: string | null): string | undefined {
   if (!value) return;
   try {
     const url = new URL(value);
@@ -221,11 +234,41 @@ function visibleBaseUrl(value?: string): string | undefined {
   }
 }
 
+export async function discoverConfiguredModel(
+  { provider, id }: RpcInput<typeof discoverConfiguredModelRpc>,
+): Promise<RpcOutput<typeof discoverConfiguredModelRpc>> {
+  const directory = agentDir();
+  const { providers } = await readModelConfig(modelConfigFile());
+  const connection = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
+  const model = connection?.models?.find((entry) => entry.id === id);
+  if (!connection || !model) throw new Error("The custom model no longer exists.");
+  const credentials = await readSettingsFile(path.join(directory, "auth.json"));
+  const stored = Object.hasOwn(credentials, provider) ? record.parse(credentials[provider]) : undefined;
+  if (stored && stored.type !== "api_key") {
+    throw new Error("Model discovery requires an API-key connection.");
+  }
+  const overrides = record.safeParse(connection.modelOverrides).data;
+  const modelOverride = record.safeParse(overrides?.[id]).data;
+  const headers = { ...connection.headers, ...record.safeParse(modelOverride?.headers).data, ...record.safeParse(model.headers).data };
+  const parsed = discoverModelsRpc.input.safeParse({
+    api: model.api ?? connection.api,
+    baseUrl: model.baseUrl ?? connection.baseUrl,
+    apiKey: stored && typeof stored.key === "string"
+      ? stored.key.replace(/^!|\$/g, (character) => "$" + character)
+      : stored ? undefined : connection.apiKey ?? undefined,
+    providerHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+  });
+  if (!parsed.success) throw new Error("The saved connection cannot be used to discover this model.");
+  const credentialEnv = z.record(z.string(), z.string()).nullish().parse(stored?.env);
+  const found = (await discoverModels(parsed.data, { ...piEnv(), ...credentialEnv })).models.find((entry) => entry.id === id);
+  if (!found) throw new Error("The model endpoint did not list this model.");
+  return found;
+}
+
 export async function customModelDetails(
   { provider, id }: RpcInput<typeof customModelDetailsRpc>,
-  paseo: PaseoApi,
 ): Promise<RpcOutput<typeof customModelDetailsRpc>> {
-  const { providers } = await readModelConfig(await modelConfigFile(paseo));
+  const { providers } = await readModelConfig(modelConfigFile());
   const connection = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
   const model = connection?.models?.find((entry) => entry.id === id);
   if (!connection || !model) throw new Error("The custom model no longer exists.");
@@ -237,7 +280,7 @@ export async function customModelDetails(
     name: fields.name.safeParse(model.name).data,
     baseUrl: /[?#]/.test(modelBaseUrl) ? undefined : fields.baseUrl.safeParse(modelBaseUrl).data,
     inheritedBaseUrl: visibleBaseUrl(connection.baseUrl),
-    inheritedApi: connection.api,
+    inheritedApi: connection.api ?? undefined,
     api: fields.api.safeParse(model.api).data,
     contextWindow: fields.contextWindow.safeParse(model.contextWindow).data,
     maxTokens: fields.maxTokens.safeParse(model.maxTokens).data,
@@ -269,7 +312,7 @@ export async function customModelDetails(
 function editModel(
   provider: Providers[string],
   model: { id: string } & Record<string, unknown>,
-  changes: Extract<RpcInput<typeof manageCustomModelRpc>["action"], { type: "edit" }>["changes"],
+  changes: RpcInput<typeof editCustomModelRpc>["changes"],
 ) {
   const { imageInput, cost, thinkingLevelMap, headers, ...fields } = changes;
   if (fields.baseUrl === null && model.baseUrl && !provider.baseUrl) {
@@ -302,7 +345,7 @@ function editModel(
     );
     next.thinkingLevelMap = { ...remaining, ...thinkingLevelMap };
   }
-  if (headers?.length) next.headers = mergeHeaders(record.safeParse(model.headers).data, headers);
+  if (headers?.length) next.headers = mergeHeaders(z.record(z.string(), z.string()).nullish().parse(model.headers), headers);
   if (changes.maxTokens !== undefined || changes.contextWindow !== undefined) {
     const maxTokens =
       typeof next.maxTokens === "number" ? next.maxTokens : CUSTOM_MODEL_DEFAULT_MAX_TOKENS;
@@ -314,68 +357,90 @@ function editModel(
   return next;
 }
 
-export async function manageCustomModel(
-  { provider, id, action }: RpcInput<typeof manageCustomModelRpc>,
+export async function editCustomModel(
+  { provider, id, changes }: RpcInput<typeof editCustomModelRpc>,
   paseo: PaseoApi,
-): Promise<RpcOutput<typeof manageCustomModelRpc>> {
+): Promise<RpcOutput<typeof editCustomModelRpc>> {
+  const file = modelConfigFile();
   const { refreshError } = await updateModelConfig(
-    await modelConfigFile(paseo),
+    file,
     paseo,
     (providers) => {
       const entry = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
       const models = entry?.models;
-      if (!entry || !models?.some((model) => model.id === id))
+      if (!entry || !models?.some((model) => model.id === id)) {
         throw new Error("The custom model no longer exists.");
-      const next =
-        action.type === "edit"
-          ? models.map((model) =>
-              model.id === id ? editModel(entry, model, action.changes) : model,
-            )
-          : models.filter((model) => model.id !== id);
-      const { models: _previousModels, ...connection } = entry;
-      if (!next.length && !Object.values(connection).some((value) => value !== undefined))
-        delete providers[provider];
-      else providers[provider] = { ...connection, models: next.length ? next : undefined };
+      }
+      entry.models = models.map((model) => model.id === id ? editModel(entry, model, changes) : model);
     },
   );
   return { refreshError };
+}
+
+async function updateSavedConnection(
+  directory: string,
+  provider: string,
+  change: (providers: Providers, stored: Record<string, unknown> | undefined) => boolean,
+): Promise<boolean> {
+  const file = path.join(directory, "models.json");
+  const authFile = path.join(directory, "auth.json");
+  return withPiConfigLock(authFile, async () => {
+    let previousAuth: Record<string, unknown> | undefined;
+    try {
+      const updated = await writeJsonFile(file, async () => {
+        const { config, providers } = await readModelConfig(file);
+        const auth = await readSettingsFile(authFile);
+        const stored = Object.hasOwn(auth, provider) ? record.parse(auth[provider]) : undefined;
+        const writeModels = change(providers, stored);
+        if (stored?.type === "api_key") {
+          const remaining = { ...auth };
+          delete remaining[provider];
+          await writeJsonFile(authFile, () => remaining, { mode: 0o600 });
+          previousAuth = auth;
+        }
+        return writeModels ? { ...config, providers } : undefined;
+      }, { mode: 0o600 });
+      return updated || previousAuth !== undefined;
+    } catch (error) {
+      if (previousAuth) {
+        const auth = previousAuth;
+        await writeJsonFile(authFile, () => auth, { mode: 0o600 });
+      }
+      throw error;
+    }
+  });
+}
+
+function assertApiKeyConnection(stored: Record<string, unknown> | undefined): void {
+  if (stored && stored.type !== "api_key") {
+    throw new Error("This provider uses a saved sign-in. Sign out in Pi before switching to an API key.");
+  }
+}
+
+export async function removeModelProvider(
+  { provider }: RpcInput<typeof removeModelProviderRpc>,
+  paseo: PaseoApi,
+): Promise<RpcOutput<typeof removeModelProviderRpc>> {
+  const directory = agentDir();
+  await updateSavedConnection(directory, provider, (providers, stored) => {
+    const configured = Object.hasOwn(providers, provider);
+    if (!configured && stored?.type !== "api_key") throw new Error("This provider has no saved connection to remove.");
+    delete providers[provider];
+    return configured;
+  });
+  return { refreshError: await refreshPiModels(paseo) };
 }
 
 export async function setModelProviderKey(
   { provider, apiKey }: RpcInput<typeof setModelProviderKeyRpc>,
   paseo: PaseoApi,
 ): Promise<RpcOutput<typeof setModelProviderKeyRpc>> {
-  const dir = await providerAgentDir(paseo);
-  const { providers } = await readModelConfig(path.join(dir, "models.json"));
-  if (!Object.hasOwn(providers, provider)) throw new Error("The model provider no longer exists.");
-
-  const file = path.join(dir, "auth.json");
-  const lock = `${file}.lock`;
-  try {
-    await mkdir(lock);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    throw new Error(
-      "Pi is updating provider credentials. Try saving the API key again in a moment.",
-    );
-  }
-  try {
-    await writeSettingsFile(
-      file,
-      async () => {
-        const auth = await readSettingsFile(file);
-        const previous = Object.hasOwn(auth, provider) ? record.parse(auth[provider]) : undefined;
-        if (previous && previous.type !== "api_key") {
-          throw new Error(
-            "This provider uses a saved sign-in. Sign out of that provider before switching to an API key.",
-          );
-        }
-        return { ...auth, [provider]: { ...previous, type: "api_key", key: apiKey } };
-      },
-      0o600,
-    );
-  } finally {
-    await rmdir(lock);
-  }
+  const directory = agentDir();
+  await updateSavedConnection(directory, provider, (providers, stored) => {
+    if (!Object.hasOwn(providers, provider)) throw new Error("The model provider no longer exists.");
+    assertApiKeyConnection(stored);
+    providers[provider].apiKey = apiKey;
+    return true;
+  });
   return { refreshError: await refreshPiModels(paseo) };
 }

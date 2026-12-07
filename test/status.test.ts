@@ -6,9 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { pluginSettings } from "../shared/contracts";
 import { pillLabel, pillVisible } from "../shared/status";
-import { applySettings } from "../server/pi";
 import { listRuns } from "../server/runs";
 import { agentStatus, projectSlug, readGoals, readTasks, readTimers, statusSummary, stopTask, taskLog } from "../server/status";
 
@@ -49,7 +47,7 @@ const paseo = {
 
 before(async () => {
   mkdirSync(project, { recursive: true });
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   sleeper = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
   await new Promise((resolve) => sleeper!.once("spawn", resolve));
   const pid = sleeper.pid!;

@@ -4,7 +4,7 @@ Thanks for helping with Pi Rust for Paseo. Bug reports, ideas, docs fixes, and c
 
 ## Quick start
 
-You need Node.js 24 (see `.nvmrc`). To try the plugin in Paseo, you also need Paseo 0.15.0 or newer and [Pi Rust](https://github.com/yannelli/pi-rust).
+You need Node.js 24 (see `.nvmrc`). To try the plugin in Paseo, you also need Paseo 0.19.2 or newer and [Pi Rust](https://github.com/yannelli/pi-rust).
 
 ```sh
 git clone https://github.com/yannelli/pi-rust-paseo.git
@@ -53,11 +53,13 @@ Check a change on a wide window and on a phone or narrow window, in a dark and a
 | `scripts/release*.mjs` | The release script |
 | `scripts/snapshots/` | The screenshot renderer and its demo data |
 
-Paseo compiles each side from its entry. App code must not import `server/` or Node modules, daemon code must not import `client/`, and `shared/` imports neither.
+Paseo compiles each runtime from its entry. App code uses the client SDK and shared contracts. Daemon code uses the server SDK and shared contracts.
+
+The server resolves the Paseo Pi provider once at the start of an operation and uses that configuration for Pi processes, cache keys, and files in the Pi agent directory. `server/rpc.ts` handles short-lived Pi sessions. `server/pi-config.ts` serializes edits to settings.json using Pi's file lock. Paseo-specific preferences such as tool approval defaults and run reporting go through the plugin's host settings.
 
 ## Make a change
 
-- Keep the plugin compatible with pi: the workflow format in `shared/workflow.ts` mirrors `extensions/workflows/src/model.rs` in [pi-rust-extensions](https://github.com/yannelli/pi-rust-extensions), field for field and message for message. Change both together.
+- Keep the plugin aligned with Pi. The workflow format in `shared/workflow.ts` mirrors `extensions/workflows/src/model.rs` in [pi-rust-extensions](https://github.com/yannelli/pi-rust-extensions), field for field and message for message. Change both together.
 - App code uses React Native primitives only (`View`, `Text`, `Pressable`, `ScrollView`, `TextInput`), takes every color from the theme, and checks `layout.compact`. No HTML elements, `className`, or DOM globals.
 - Use the primitives in `client/ui.tsx` and the workspace helpers in `client/workspaces.tsx` rather than new styles.
 - Open dialogs with `UiModal` from `client/ui.tsx`, not the host `Modal`. On iOS and Android the host renders modal content outside the plugin's React tree, so `useUi` fails inside a plain `Modal`. The screenshot app renders modals the same way, so `npm run snapshots` catches the mistake.

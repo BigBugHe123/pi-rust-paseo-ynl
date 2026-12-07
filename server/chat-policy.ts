@@ -19,6 +19,7 @@ import { readDefaultTools } from "./default-tools";
 import { readJson, writeAtomic } from "./fsutil";
 import type { PaseoApi } from "./paseo";
 import { expandHome } from "./pi";
+import { currentSettings } from "./settings";
 
 export class ChatToolPolicyRuntime {
   // Running Pi processes keep using this directory across plugin reloads.
@@ -44,16 +45,17 @@ export class ChatToolPolicyRuntime {
     }
     return {
       ...request,
-      wrap: [...(request.wrap ?? []), process.execPath, this.launcher, this.extension, this.directory(request.agentId)],
+      wrap: [...(request.wrap ?? []), process.execPath, this.launcher, this.extension, this.directory(request.agentId), currentSettings().permissionMode],
     };
   }
 
-  async defaults(agentId: string | undefined, paseo: PaseoApi) {
+  async defaults(agentId: string | undefined) {
     if (agentId) {
       const result = ChatToolDefaultsSchema.safeParse(await readJson(path.join(this.directory(agentId), "defaults.json")));
       if (result.success) return result.data;
     }
-    return readDefaultTools({}, paseo);
+    const { available, selected } = await readDefaultTools({});
+    return { available, selected, permissionMode: currentSettings().permissionMode };
   }
 
   async update({ agentId, patch }: RpcInput<typeof chatToolPolicyRpc>, paseo: PaseoApi): Promise<ChatToolPolicy> {

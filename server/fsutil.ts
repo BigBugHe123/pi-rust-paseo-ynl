@@ -41,6 +41,25 @@ export async function readText(file: string): Promise<string | null> {
   }
 }
 
+/** Pi serializes config edits with an adjacent lock directory. */
+export async function withPiConfigLock<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const lock = file + ".lock";
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  try {
+    await fs.mkdir(lock, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Error(`Pi is updating ${path.basename(file)}. Try again in a moment.`);
+    }
+    throw error;
+  }
+  try {
+    return await work();
+  } finally {
+    await fs.rmdir(lock);
+  }
+}
+
 export async function readJson<T = unknown>(file: string): Promise<T | null> {
   const text = await readText(file);
   if (text === null) return null;

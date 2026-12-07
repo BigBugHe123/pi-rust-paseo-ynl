@@ -9,7 +9,8 @@ import { pluginSettings } from "../shared/contracts";
 import { parseWorkflowText, resolveAskModels, type Workflow } from "../shared/workflow";
 import { writeAtomic } from "../server/fsutil";
 import type { PaseoApi } from "../server/paseo";
-import { applySettings } from "../server/pi";
+import { withPiProvider } from "../server/pi";
+import { applySettings } from "../server/settings";
 import {
   approveRun,
   createRunWatcher,
@@ -23,6 +24,7 @@ import {
   runReport,
   setBackground,
   startRun,
+  startWatcher,
   steerRun,
   stopRun,
 } from "../server/runs";
@@ -136,7 +138,9 @@ before(() => {
   chmodSync(fakePi, 0o755);
   chmodSync(fakeRunner, 0o755);
   writeFileSync(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { context7: {}, "my-db": {} } }));
-  applySettings({ ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi, runnerPath: fakeRunner });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_COMMAND = fakePi;
+  applySettings({ ...pluginSettings.schema.parse({}), runnerPath: fakeRunner });
 });
 
 after(async () => {
@@ -301,7 +305,7 @@ test("run ids are reserved, so starts in the same millisecond get different ids"
 });
 
 test("a runner that cannot start fails the run with the error", async () => {
-  const settings = { ...pluginSettings.schema.parse({}), agentDir, piPath: fakePi };
+  const settings = pluginSettings.schema.parse({});
   applySettings({ ...settings, runnerPath: path.join(root, "bin", "missing-runner") });
   try {
     const inputs = { change: "x", base_branch: "main" };
@@ -339,7 +343,7 @@ test("the watcher retries a failed run card and sends each report once, and forg
       }),
     },
   } as unknown as PaseoApi;
-  const watcher = createRunWatcher(() => paseo);
+  const watcher = createRunWatcher(paseo);
   const inputs = { change: "x", base_branch: "main" };
   const id = await startRun({ workflow: workflow(), cwd: project, inputs, background: true, origin: "agent", agentId: "agent-2" });
   writeRunJson(id, { status: "done", endedMs: Date.now() });
@@ -362,6 +366,21 @@ test("the watcher retries a failed run card and sends each report once, and forg
   await deleteRun(id);
   await watcher.tick();
   assert.equal(watcher.watched().includes(id), false);
+});
+
+test("stopping a watcher releases liveness in the Pi directory that created it", async () => {
+  const directory = path.join(root, "watcher-agent");
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: directory } } } } }) },
+  } as unknown as PaseoApi;
+  const stop = await withPiProvider(paseo, () => startWatcher(paseo));
+  const liveness = path.join(directory, "ext", "workflows", "sessions", String(process.pid));
+  try {
+    await waitFor(() => existsSync(liveness));
+  } finally {
+    await stop();
+  }
+  assert.equal(existsSync(liveness), false);
 });
 
 test("writeAtomic keeps the mode of the file it replaces", async () => {

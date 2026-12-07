@@ -2,13 +2,14 @@ import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { useState } from "react";
 import {
   customModelDetailsRpc,
-  manageCustomModelRpc,
-  CUSTOM_MODEL_APIS,
+  discoverConfiguredModelRpc,
+  editCustomModelRpc,
   CUSTOM_MODEL_DEFAULT_CONTEXT,
   CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
   setModelProviderKeyRpc,
   modelsRpc,
 } from "../shared/contracts";
+import { providerLoginListRpc } from "../shared/provider-login";
 import { THINKING_LEVELS } from "../shared/workflow";
 import { usePiTranslation } from "./messages";
 import { enteredHeaders, HeaderFields } from "./model-headers";
@@ -24,10 +25,7 @@ import { useRpcMutation, useRpcQuery } from "./queries";
 import { Button, Chips, ErrorBox, Field, Row, Spinner, Stack, Txt } from "./ui";
 
 type ModelDetails = RpcOutput<typeof customModelDetailsRpc>;
-type Changes = Extract<
-  RpcInput<typeof manageCustomModelRpc>["action"],
-  { type: "edit" }
->["changes"];
+type Changes = RpcInput<typeof editCustomModelRpc>["changes"];
 
 export function CustomModelEditor({
   provider,
@@ -83,6 +81,15 @@ function ModelFields({
     invalidates: [modelsRpc.name, "pi.auth.check"],
     onSuccess: () => setApiKey(""),
   });
+  const discovery = useRpcMutation(discoverConfiguredModelRpc, {
+    toastErrors: false,
+    onSuccess: (model) => setDraft((current) => ({
+      ...current,
+      reasoning: model.reasoning ?? current.reasoning,
+      imageInput: model.imageInput ?? current.imageInput,
+      thinking: model.thinkingLevelMap ? modelThinkingDraft(model.thinkingLevelMap) : current.thinking,
+    })),
+  });
   const keyInput = setModelProviderKeyRpc.input.safeParse({ provider, apiKey });
   const field =
     <K extends keyof typeof draft>(key: K) =>
@@ -110,18 +117,15 @@ function ModelFields({
   }
   const updates = enteredHeaders(headers);
   if (updates.length) changes.headers = updates;
-  const validated = manageCustomModelRpc.input.safeParse({
-    provider,
-    id,
-    action: { type: "edit", changes },
-  });
+  const validated = editCustomModelRpc.input.safeParse({ provider, id, changes });
   const context = Number(draft.contextWindow || CUSTOM_MODEL_DEFAULT_CONTEXT);
   const output = Number(draft.maxTokens || CUSTOM_MODEL_DEFAULT_MAX_TOKENS);
   const outputTooLarge =
     (changes.contextWindow !== undefined || changes.maxTokens !== undefined) &&
     context > 0 &&
     output > context;
-  const apis = [...new Set([...CUSTOM_MODEL_APIS, initial.api].filter(Boolean))];
+  const catalog = useRpcQuery(providerLoginListRpc, {}, { staleTime: 60_000 });
+  const apis = [...new Set([...(catalog.data?.customModelApis ?? []), initial.api].filter(Boolean))];
   const inheritApi = details.inheritedApi
     ? [{ value: "", label: t("customModelInheritedApi", { api: details.inheritedApi }) }]
     : initial.api
@@ -172,6 +176,12 @@ function ModelFields({
           }}
         />
       </Row>
+      <Button label={t("refreshModelCapabilities")} variant="outline" busy={discovery.isPending}
+        onPress={() => discovery.mutate({ provider, id })} />
+      {discovery.error ? <ErrorBox error={discovery.error} /> : null}
+      {discovery.data && discovery.data.reasoning === undefined && discovery.data.imageInput === undefined ? (
+        <Txt tone="muted">{t("modelCapabilitiesUnreported")}</Txt>
+      ) : null}
       <ModelCapabilityFields
         model={draft}
         onChange={(change) => setDraft((current) => ({ ...current, ...change }))}
@@ -207,8 +217,7 @@ function ModelFields({
             missingBaseUrl
           }
           onPress={() => {
-            if (validated.success && validated.data.action.type === "edit")
-              onSave(validated.data.action.changes);
+            if (validated.success) onSave(validated.data.changes);
           }}
         />
       </Row>

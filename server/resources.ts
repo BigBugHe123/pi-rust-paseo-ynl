@@ -25,8 +25,8 @@ import {
   type SkillLocation,
   type skillsRpc,
 } from "../shared/resources";
-import { exists, listDir, prettyJson, readJson, readText, writeAtomic } from "./fsutil";
-import { readSettingsObject, settingsPath } from "./manage";
+import { exists, listDir, readJson, readText, writeAtomic } from "./fsutil";
+import { editPiSettings, readSettingsObject, settingsPath } from "./pi-config";
 import { forgetCommands, piCommands } from "./extensions";
 import { agentDir, projectDir } from "./pi";
 import { projectTrusted, trustedOnceNeeded } from "./trust";
@@ -509,13 +509,13 @@ export async function toggleResource({ cwd, kind: key, path: target, enabled }: 
   const root = roots.find((candidate) => within(file, candidate.dir));
   if (!root) throw new Error(`${file} is not in a ${key === "skills" ? "skill" : "prompt"} directory that pi reads.`);
   const scope = root.scope === "project" ? "project" : "global";
-  const settings = await readSettingsObject(scope, cwd);
-  if (settings[key] !== undefined && !Array.isArray(settings[key])) throw new Error(`"${key}" in ${settingsPath(scope, cwd)} is not a list.`);
-  const next = toggledEntries(entriesOf(settings, key), file, root.base, enabled);
-  if (next.length) settings[key] = next;
-  else delete settings[key];
   const written = settingsPath(scope, cwd);
-  await writeAtomic(written, prettyJson(settings));
+  await editPiSettings(written, (settings) => {
+    if (settings[key] !== undefined && !Array.isArray(settings[key])) throw new Error(`"${key}" in ${written} is not a list.`);
+    const next = toggledEntries(entriesOf(settings, key), file, root.base, enabled);
+    if (next.length) settings[key] = next;
+    else delete settings[key];
+  });
   forgetCommands();
   return { path: written };
 }

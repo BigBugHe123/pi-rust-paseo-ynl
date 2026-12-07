@@ -4,9 +4,9 @@ import { FOLLOW_UP_DIR, FOLLOW_UP_ID_PATTERN, FOLLOW_UP_TURN, STEERING_DIR } fro
 // The launch wrap also sees helper processes belonging to the session. Only Pi RPC receives the extension.
 export const chatPolicyLauncherSource = `
 import { spawn } from "node:child_process";
-const [extension, directory, command, ...args] = process.argv.slice(2);
+const [extension, directory, defaultPermission, command, ...args] = process.argv.slice(2);
 const piRpc = args.some((arg, index) => arg === "--mode=rpc" || (arg === "--mode" && args[index + 1] === "rpc"));
-const env = piRpc ? { ...process.env, PASEO_PI_CHAT_POLICY_DIR: directory } : process.env;
+const env = piRpc ? { ...process.env, PASEO_PI_CHAT_POLICY_DIR: directory, PASEO_PI_CHAT_PERMISSION: defaultPermission } : process.env;
 const child = spawn(command, piRpc ? [...args, "--extension", extension] : args, { env, stdio: "inherit", windowsHide: true });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => child.kill(signal));
@@ -38,7 +38,7 @@ export default function paseoChatPolicy(pi) {
   let baseline;
   let overrides = {};
   let mode = "auto";
-  let configuredMode = "auto";
+  const configuredMode = process.env.PASEO_PI_CHAT_PERMISSION ?? "auto";
   let lastSnapshot = "";
 
   function updateLoadout() {
@@ -46,8 +46,6 @@ export default function paseoChatPolicy(pi) {
     const availableNames = new Set(available.map(({ name }) => name));
     const active = new Set(pi.getActiveTools());
     baseline ??= active;
-    const setting = pi.getSettings?.()?.paseo?.permissionMode;
-    configuredMode = permissionModes.has(setting) ? setting : "auto";
     const defaults = basicTools.filter((name) => availableNames.has(name));
     const selected = defaults.filter((name) => baseline.has(name));
     const snapshot = JSON.stringify({ available: defaults, selected, permissionMode: configuredMode });

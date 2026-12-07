@@ -332,13 +332,14 @@ function runsFor(agent: AgentInfo, runs: RunSummary[]): RunSummary[] {
 
 /** Apps poll the summary every few seconds; apps that poll within this window share one read. */
 const SUMMARY_TTL_MS = 1000;
-const summaryCache = new WeakMap<PaseoApi, { at: number; result: Promise<{ agents: AgentStatusSummary[] }> }>();
+const summaryCache = new WeakMap<PaseoApi, { directory: string; at: number; result: Promise<{ agents: AgentStatusSummary[] }> }>();
 
 export function statusSummary(paseo: PaseoApi | null): Promise<{ agents: AgentStatusSummary[] }> {
   if (!paseo) return Promise.resolve({ agents: [] });
   const cached = summaryCache.get(paseo);
-  if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.result;
-  const entry = { at: Date.now(), result: readSummary(paseo) };
+  const directory = agentDir();
+  if (cached?.directory === directory && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.result;
+  const entry = { directory, at: Date.now(), result: readSummary(paseo) };
   summaryCache.set(paseo, entry);
   entry.result.catch(() => {
     if (summaryCache.get(paseo) === entry) summaryCache.delete(paseo);

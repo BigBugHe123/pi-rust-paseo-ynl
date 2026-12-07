@@ -97,7 +97,9 @@ export function ExtensionsTab({ cwd, onNavigate }: { cwd: string; onNavigate?: (
           onChange={setScope}
         />
         <Row gap={8} wrap>
-          {scope === "project" && cwd ? <WorkspaceChip dir={cwd} /> : <Txt size="xs" tone="muted">~/.pi/agent/settings.json</Txt>}
+          {scope === "project" && cwd ? <WorkspaceChip dir={cwd} /> : globalList.data ? (
+            <Txt size="xs" tone="muted">{globalList.data.settingsFile}</Txt>
+          ) : null}
           {subagents ? (
             <Button small variant="outline" icon="Users" label={t("manageNamed", { name: t("subagents") })} onPress={() => {
               setScope("global");
@@ -169,7 +171,7 @@ function Installed({ scope, cwd, act, busyTarget, onOpen }: { scope: ScopeName; 
           </Stack>
         ) : null}
       </Section>
-      <Section title={t("packages")} description={`What ${scope === "global" ? "~/.pi/agent" : "this workspace's"} settings.json installs. A package can hold several extensions, skills, and prompts.`}>
+      <Section title={t("packages")}>
         {packages.length === 0 && list.data ? (
           <Txt size="sm" tone="muted">
             {`No ${scope === "global" ? "global" : "workspace"} packages yet.`}

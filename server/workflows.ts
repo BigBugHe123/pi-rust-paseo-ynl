@@ -1,6 +1,5 @@
 // Workflow definitions on disk, the catalog that steps name skills and MCP servers from, and
 // model-written drafts (extensions/workflows/src/{store,app,planner}.rs).
-import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
@@ -28,7 +27,9 @@ import {
   type Workflow,
 } from "../shared/workflow";
 import { listDir, prettyJson, readJson, readText, writeAtomic } from "./fsutil";
-import { agentDir, piEnv, projectDir, requirePi, runPi } from "./pi";
+import { agentDir, piCacheKey, projectDir } from "./pi";
+import { runPi } from "./pi-cli";
+import { getPiCommands, type PiCommand, withPiRpc } from "./rpc";
 import { projectTrusted } from "./trust";
 
 export function workflowsRoot(): string {
@@ -189,81 +190,28 @@ export interface Catalog {
 }
 
 interface ProbeResult {
-  commands: { name?: string; sourceInfo?: { path?: string } }[];
+  commands: PiCommand[];
   models: { provider?: string; id?: string }[];
   state: { model?: { provider?: string; id?: string } | null; thinkingLevel?: string | null } | null;
 }
 
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
-const PROBE_TIMEOUT_MS = 45_000;
-
-/**
- * Starts pi in RPC mode in `cwd` and asks it for its commands (skills with their paths), its
- * models, and its state. `PI_WORKFLOW_RUN` keeps the workflows extension in its step-agent mode,
- * so the probe neither watches nor reports runs.
- */
+/** Reads the model and skill catalog from the same Pi RPC transport as extension commands. */
 function probe(cwd: string): Promise<ProbeResult> {
-  return new Promise((resolve, reject) => {
-    const args = ["--mode", "rpc", "--no-session", projectTrusted(cwd) ? "--approve" : "--no-approve"];
-    const child = spawn(requirePi(), args, {
-      cwd,
-      env: piEnv({ PI_WORKFLOW_RUN: "paseo-catalog", PI_OFFLINE: "1" }),
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    const result: ProbeResult = { commands: [], models: [], state: null };
-    const pending = new Set(["commands", "models", "state"]);
-    let buffer = "";
-    let settled = false;
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.stdin.end();
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 3000).unref();
-      if (error) reject(error);
-      else resolve(result);
+  return withPiRpc(cwd, async (rpc) => {
+    const [commands, modelList, state] = await Promise.all([
+      getPiCommands(rpc),
+      rpc.request({ type: "get_available_models" }),
+      rpc.request({ type: "get_state" }),
+    ]);
+    for (const reply of [modelList, state]) {
+      if (reply.success !== true) throw new Error(String(reply.error ?? "Pi could not read the workflow catalog."));
+    }
+    return {
+      commands,
+      models: (modelList.data as { models: ProbeResult["models"] }).models,
+      state: state.data as ProbeResult["state"],
     };
-    const timer = setTimeout(() => finish(new Error("pi did not answer the catalog request in time")), PROBE_TIMEOUT_MS);
-    const send = (record: unknown) => {
-      if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(record)}\n`);
-    };
-    child.on("error", (error) => finish(error));
-    child.on("close", (code) => {
-      if (pending.size > 0) finish(new Error(`pi exited (${code}) before it answered the catalog request`));
-    });
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      buffer += chunk;
-      let newline = buffer.indexOf("\n");
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
-        if (!line.startsWith("{")) continue;
-        let message: Record<string, unknown>;
-        try {
-          message = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (message.type === "extension_ui_request" && DIALOG_METHODS.has(String(message.method))) {
-          send({ type: "extension_ui_response", id: message.id, cancelled: true });
-          continue;
-        }
-        if (message.type !== "response" || typeof message.id !== "string" || !pending.has(message.id)) continue;
-        const data = (message.data ?? null) as Record<string, unknown> | null;
-        if (message.id === "commands") result.commands = (data?.commands as ProbeResult["commands"]) ?? [];
-        if (message.id === "models") result.models = (data?.models as ProbeResult["models"]) ?? [];
-        if (message.id === "state") result.state = data as ProbeResult["state"];
-        pending.delete(message.id);
-        if (pending.size === 0) finish();
-      }
-    });
-    send({ id: "commands", type: "get_commands" });
-    send({ id: "models", type: "get_available_models" });
-    send({ id: "state", type: "get_state" });
-  });
+  }, 45_000, { env: { PI_WORKFLOW_RUN: "paseo-catalog" } });
 }
 
 async function mcpServers(cwd: string): Promise<string[]> {
@@ -285,7 +233,8 @@ const catalogCache = new Map<string, { at: number; catalog: Catalog }>();
 const CATALOG_TTL_MS = 2 * 60_000;
 
 export async function loadCatalog(cwd: string, refresh = false): Promise<Catalog> {
-  const cached = catalogCache.get(cwd);
+  const key = piCacheKey(cwd);
+  const cached = catalogCache.get(key);
   if (!refresh && cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.catalog;
   const result = await probe(cwd);
   const skills: Record<string, string> = {};
@@ -309,7 +258,7 @@ export async function loadCatalog(cwd: string, refresh = false): Promise<Catalog
     parentModel: model?.provider && model.id ? `${model.provider}/${model.id}` : null,
     parentThinking: result.state?.thinkingLevel ?? null,
   };
-  catalogCache.set(cwd, { at: Date.now(), catalog });
+  catalogCache.set(key, { at: Date.now(), catalog });
   return catalog;
 }
 

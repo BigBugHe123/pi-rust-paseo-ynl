@@ -2,23 +2,19 @@
 // from the host theme; status colors appear as a 16% tint behind text of the same hue.
 import { usePiTranslation, type PiTranslate } from "./messages";
 import type { PluginTheme } from "@getpaseo/plugin";
+import type { PluginHostNavigationActions } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Animated, Pressable, Text, View, type ScrollView as NativeScrollView, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { RunStatus } from "../shared/runs";
-
-export interface Navigation {
-  openWorkspace(input: { workspaceId: string; serverId?: string }): void;
-  openAgent(input: { agentId: string; serverId?: string }): void;
-}
 
 export interface Ui {
   theme: PluginTheme;
   compact: boolean;
   /** The window's layout, for modals; `compact` can also follow a narrow container (see FitWidth). */
   windowCompact?: boolean;
-  /** Client navigation of screens and panels; absent in timeline rows and on older hosts. */
-  navigation?: Navigation;
+  /** Navigation is supplied by surfaces with workspace and agent actions. */
+  navigation?: PluginHostNavigationActions;
 }
 
 const UiContext = createContext<Ui | null>(null);

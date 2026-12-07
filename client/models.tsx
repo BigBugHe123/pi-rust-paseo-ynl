@@ -1,5 +1,6 @@
-import { SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
+import { Pressable, ScrollView } from "react-native";
 import {
   addCustomModelRpc,
   configuredModelsRpc,
@@ -23,9 +24,10 @@ import {
   type ModelThinkingDraft,
 } from "./model-fields";
 import { ExistingModels } from "./existing-models";
-import { modelProviders } from "./model-providers";
-import { useRpcMutation } from "./queries";
-import { Button, Card, Chips, ErrorBox, Field, Row, Stack, Txt } from "./ui";
+import { ProviderLogins } from "./provider-login";
+import { useRpcMutation, useRpcQuery } from "./queries";
+import { providerLoginListRpc } from "../shared/provider-login";
+import { Button, Card, Chips, ErrorBox, Field, Row, Spinner, Stack, Txt, useUi } from "./ui";
 
 const emptyModel = {
   id: "",
@@ -68,7 +70,7 @@ function discoveredModelFields(model: DiscoveredModel) {
 
 export function ModelSettings() {
   const { t } = usePiTranslation();
-  const [tab, setTab] = useState<"existing" | "add">("existing");
+  const [tab, setTab] = useState<"existing" | "add" | "subscriptions">("existing");
   return (
     <Stack gap={16}>
       <Chips
@@ -76,16 +78,100 @@ export function ModelSettings() {
         onChange={setTab}
         options={[
           { value: "existing", label: t("existingModels") },
+          { value: "subscriptions", label: t("modelSubscriptions") },
           { value: "add", label: t("addCustomModel") },
         ]}
       />
-      {tab === "existing" ? <ExistingModels /> : <AddModel />}
+      {tab === "existing" && <ExistingModels />}
+      {tab === "subscriptions" && <ProviderLogins />}
+      {tab === "add" && <AddModel />}
+    </Stack>
+  );
+}
+
+function ProviderPresetDropdown({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange(value: string): void;
+}) {
+  const { t } = usePiTranslation();
+  const { theme } = useUi();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const label = t("customModelPresets");
+  const selected = options.find((option) => option.value === value);
+  const query = search.trim().toLowerCase();
+  const matches = options.filter((option) =>
+    `${option.label} ${option.value}`.toLowerCase().includes(query),
+  );
+  const colors = theme.colors;
+  return (
+    <Stack gap={6}>
+      <Txt size="sm" weight="600">{label}</Txt>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: open }}
+        accessibilityValue={{ text: selected?.label }}
+        onPress={() => {
+          setOpen(!open);
+          setSearch("");
+        }}
+        style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 10 }}
+      >
+        <Row justify="space-between" gap={8}>
+          <Txt>{selected?.label ?? t("customModelManual")}</Txt>
+          <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color={colors.foregroundMuted} />
+        </Row>
+      </Pressable>
+      {open ? (
+        <Stack gap={6} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 8 }}>
+          <Field value={search} onChangeText={setSearch} placeholder={t("providerSearch")} autoFocus />
+          <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+            {matches.map((option) => (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: option.value === value }}
+                onPress={() => {
+                  if (value !== option.value) onChange(option.value);
+                  setOpen(false);
+                }}
+                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+                  backgroundColor: pressed || hovered || option.value === value ? colors.surface2 : undefined,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  borderRadius: 6,
+                })}
+              >
+                <Row justify="space-between" gap={8} wrap>
+                  <Txt>{option.label}</Txt>
+                  {option.value && option.label.toLowerCase() !== option.value.toLowerCase() ? (
+                    <Txt size="xs" tone="muted" mono>{option.value}</Txt>
+                  ) : null}
+                </Row>
+              </Pressable>
+            ))}
+            {!matches.length ? <Txt size="sm" tone="muted">{t("providerNoMatches")}</Txt> : null}
+          </ScrollView>
+        </Stack>
+      ) : null}
     </Stack>
   );
 }
 
 function AddModel() {
   const { t } = usePiTranslation();
+  const catalog = useRpcQuery(providerLoginListRpc, {}, { staleTime: 60_000 });
+  const supportedApis = catalog.data?.customModelApis ?? [];
+  const presets = useMemo(
+    () => new Map(catalog.data?.presets.map((preset) => [preset.id, preset])),
+    [catalog.data],
+  );
   const [form, setForm] = useState(initial);
   const [presetProvider, setPresetProvider] = useState("");
   const [remoteFilter, setRemoteFilter] = useState("");
@@ -101,10 +187,11 @@ function AddModel() {
   const importList = useRpcMutation(importModelsRpc, {
     invalidates: [modelsRpc.name, configuredModelsRpc.name, "pi.auth.check"],
   });
+  const api = supportedApis.includes(form.api) ? form.api : supportedApis[0];
   const providerHeaders = enteredHeaders(form.providerHeaders);
   const connection = discoverModelsRpc.input.safeParse({
     baseUrl: form.baseUrl,
-    api: form.api,
+    api,
     apiKey: form.apiKey,
     providerHeaders,
   });
@@ -152,6 +239,7 @@ function AddModel() {
     };
   const input = {
     ...form,
+    api,
     baseUrl: remote?.baseUrl ?? form.baseUrl,
     providerHeaders,
     contextWindow: Number(form.contextWindow),
@@ -159,19 +247,21 @@ function AddModel() {
     cost: modelCost(form.cost),
     headers: enteredHeaders(form.headers),
     modelBaseUrl: form.modelBaseUrl.trim() || undefined,
-    modelApi: form.modelApi || undefined,
+    modelApi: form.modelApi && supportedApis.includes(form.modelApi) ? form.modelApi : undefined,
     thinkingLevelMap: form.reasoning ? modelThinkingMap(form.thinkingLevelMap) : undefined,
   };
   const validated = addCustomModelRpc.input.safeParse(input);
+  if (catalog.isPending) return <Spinner label={t("loading")} />;
+  if (catalog.error) return <ErrorBox error={catalog.error} />;
+  if (!api) return <Txt tone="muted">{t("noCustomModelApis")}</Txt>;
   return (
     <Stack gap={16}>
       <Card>
-        <Chips
-          label={t("customModelPresets")}
+        <ProviderPresetDropdown
           value={presetProvider}
           onChange={(value) => {
             setPresetProvider(value);
-            const selected = modelProviders[value];
+            const selected = presets.get(value);
             setForm(
               selected
                 ? { ...initial, provider: value, baseUrl: selected.baseUrl, api: selected.api }
@@ -184,7 +274,7 @@ function AddModel() {
           }}
           options={[
             { value: "", label: t("customModelManual") },
-            ...Object.entries(modelProviders).map(([value, item]) => ({
+            ...[...presets].sort(([, left], [, right]) => left.label.localeCompare(right.label)).map(([value, item]) => ({
               value,
               label: item.label,
             })),
@@ -209,9 +299,9 @@ function AddModel() {
         />
         <Chips
           label={t("customModelApi")}
-          value={form.api}
+          value={api}
           onChange={field("api")}
-          options={CUSTOM_MODEL_APIS.map((value) => ({ value, label: value }))}
+          options={supportedApis.map((value) => ({ value, label: value }))}
         />
         <Field
           label={t("customModelKey")}
@@ -259,6 +349,7 @@ function AddModel() {
             />
             {shownModels.map((model) => (
               <Row key={model.id} gap={8} justify="space-between" wrap>
+                <Stack gap={2}>
                 <SettingsSwitch
                   label={
                     model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id
@@ -273,6 +364,12 @@ function AddModel() {
                     })
                   }
                 />
+                {model.reasoning === true || model.imageInput === true ? (
+                  <Txt size="xs" tone="muted">
+                    {[model.reasoning === true ? t("customModelReasoning") : "", model.imageInput === true ? t("customModelImages") : ""].filter(Boolean).join(" · ")}
+                  </Txt>
+                ) : null}
+                </Stack>
                 <Button
                   label={t("use")}
                   small
@@ -345,7 +442,7 @@ function AddModel() {
               onChange={field("modelApi")}
               options={[
                 { value: "", label: t("customModelInherit") },
-                ...CUSTOM_MODEL_APIS.map((value) => ({ value, label: value })),
+                ...supportedApis.map((value) => ({ value, label: value })),
               ]}
             />
             <ModelTuningFields
