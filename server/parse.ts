@@ -23,7 +23,9 @@ export function parseExtensionList(text: string): ExtensionInfo[] {
 /** Derive the extension name from Pi's reference while keeping the reference for lookups. */
 export function extensionName(reference: string): string {
   const withoutKind = reference.replace(/^(native|builtin|npm|git):/, "");
-  const last = withoutKind.split(/[\\/]/).filter(Boolean).pop() ?? withoutKind;
+  const parts = withoutKind.split(/[\\/]/).filter(Boolean);
+  const last = parts.at(-1) ?? withoutKind;
+  if (last === "package.json") return parts.at(-2) ?? last;
   if (/\.(dylib|so|dll)$/i.test(last)) {
     const stem = last.replace(/\.(dylib|so|dll)$/i, "");
     const native = /^(?:lib)?pi_ext_(.+)$/.exec(stem);

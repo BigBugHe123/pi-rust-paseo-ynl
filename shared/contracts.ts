@@ -402,6 +402,7 @@ export type DirInfo = z.output<typeof dirInfoRpc.output>;
 export const ExtensionSchema = z.object({
   reference: z.string(),
   name: z.string(),
+  description: z.string().optional(),
   enabled: z.boolean(),
   source: z.string(),
   builtin: z.boolean(),

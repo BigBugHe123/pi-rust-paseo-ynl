@@ -142,7 +142,7 @@ function Installed({ scope, cwd, act, busyTarget, onOpen }: { scope: ScopeName; 
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const extensions = useMemo(() => {
     const words = filter.trim().toLowerCase();
-    return (list.data?.extensions ?? []).filter((ext) => !words || `${ext.reference} ${ext.source}`.toLowerCase().includes(words));
+    return (list.data?.extensions ?? []).filter((ext) => !words || [ext.name, ext.reference, ext.source, ext.description].join(" ").toLowerCase().includes(words));
   }, [list.data, filter]);
   const packages = (list.data?.packages ?? []).filter((pkg) => pkg.scope === scope);
   const enabled = (list.data?.extensions ?? []).filter((ext) => ext.enabled).length;
@@ -205,8 +205,9 @@ function ExtensionCard({ ext, busy, onToggle, onOpen }: { ext: ExtensionInfo; bu
   const { t } = usePiTranslation();
   const { theme } = useUi();
   const source = ext.source.replace(/^marketplace:/, "");
+  const label = t("manageNamed", { name: ext.name });
   return (
-    <Card onPress={onOpen} accessibilityLabel={t("manageNamed", { name: ext.name })} style={{ gap: 6, paddingVertical: 12, opacity: ext.enabled ? 1 : 0.75 }}>
+    <Card onPress={onOpen} accessibilityLabel={ext.description ? `${label}. ${ext.description}` : label} style={{ gap: 6, paddingVertical: 12, opacity: ext.enabled ? 1 : 0.75 }}>
       <Row gap={10}>
         <View style={{ width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface2 }}>
           <Icon name={ext.name === "deferred" ? "Layers" : ext.builtin ? "Box" : "Puzzle"} size={15} color={ext.enabled ? theme.colors.foreground : theme.colors.foregroundMuted} />
@@ -225,6 +226,7 @@ function ExtensionCard({ ext, busy, onToggle, onOpen }: { ext: ExtensionInfo; bu
         <Switch value={ext.enabled} busy={busy} label={`${ext.enabled ? "Disable" : "Enable"} ${ext.name}`} onChange={onToggle} />
         <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} />
       </Row>
+      {ext.description ? <Txt size="sm" tone="muted">{ext.description}</Txt> : null}
     </Card>
   );
 }

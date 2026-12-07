@@ -4,8 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
-import { addCustomModelRpc, importModelsRpc, authCheckRpc, pluginSettings, statsRpc } from "../shared/contracts";
-import { authCheck, authCheckArgs, stats, writeDefaults } from "../server/manage";
+import { addCustomModelRpc, importModelsRpc, authCheckRpc, extensionsListRpc, pluginSettings, statsRpc } from "../shared/contracts";
+import { authCheck, authCheckArgs, listExtensions, stats, writeDefaults } from "../server/manage";
 import { addCustomModel, configuredModels, customModelDetails, importModels, manageCustomModel, setModelProviderKey } from "../server/custom-models";
 import { readDefaultTools, writeDefaultTools } from "../server/default-tools";
 import type { PaseoApi } from "../server/paseo";
@@ -15,6 +15,8 @@ const root = mkdtempSync(path.join(tmpdir(), "pi-rust-manage-"));
 const agentDir = path.join(root, "agent");
 const fakePi = path.join(root, "pi");
 const calls = path.join(root, "calls.log");
+const extensionList = path.join(root, "extensions.out");
+const packageList = path.join(root, "packages.out");
 
 // Logs its arguments, answers `auth check` as pi 0.12.33 does, and echoes `stats` arguments.
 const FAKE_PI = `#!/usr/bin/env node
@@ -23,6 +25,10 @@ const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const answer = (code, value) => { process.stdout.write(JSON.stringify(value) + "\\n"); process.exit(code); };
+if (args[0] === "extensions" && args[1] === "list" || args[0] === "list") {
+  process.stdout.write(fs.readFileSync(args[0] === "list" ? ${JSON.stringify(packageList)} : ${JSON.stringify(extensionList)}));
+  process.exit(0);
+}
 if (args[0] === "stats") answer(0, { argv: args });
 if (args[0] === "--list-models") {
   const directory = require("node:path").basename(process.env.PI_CODING_AGENT_DIR);
@@ -85,6 +91,39 @@ test("stats pass --all and --since, and the RPC rejects a malformed period", asy
   assert.deepEqual((await stats({ all: false })).report?.argv, ["stats", "--json"]);
   assert.equal(statsRpc.input.safeParse({ all: true, since: "7 days" }).success, false);
   assert.equal(statsRpc.input.safeParse({ all: true, since: "--all" }).success, false);
+});
+
+test("installed extensions expose their package descriptions in both scopes", async () => {
+  const installed = path.join(agentDir, "extensions");
+  const project = path.join(root, "project");
+  const library = path.join(installed, "lens", "bin", "pi_ext_lens.dylib");
+  const executable = path.join(installed, "workflows", "package.json");
+  const malformed = path.join(installed, "custom", "index.js");
+  const native = "native:@pi-rust-extensions/todo/todo";
+  const globalPackage = path.join(agentDir, "marketplace", "packages", "todo");
+  const projectPackage = path.join(project, ".pi", "packages", "todo");
+  for (const [directory, text] of [
+    [path.dirname(path.dirname(library)), '\uFEFF{"description":"  保存后检查代码。  "}'],
+    [path.dirname(executable), '{"description":"编排和执行工作流。"}'],
+    [path.dirname(malformed), "{invalid"],
+    [globalPackage, '{"description":"Global tasks."}'],
+    [projectPackage, '{"description":"Workspace tasks."}'],
+  ]) {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(path.join(directory, "package.json"), text);
+  }
+  writeFileSync(extensionList, [`[ ] ${library}  (auto)`, `[x] ${executable}  (auto)`, `[x] ${malformed}  (auto)`, `[x] ${native}  (marketplace:todo)`].join("\n"));
+  writeFileSync(packageList, ["User packages:", "  marketplace:todo", `    ${globalPackage}`, "Project packages:", "  marketplace:todo", `    ${projectPackage}`].join("\n"));
+
+  const result = extensionsListRpc.output.parse(await listExtensions({ scope: "global" }));
+  assert.deepEqual(result.extensions.map(({ reference, name, description, enabled }) => [reference, name, description, enabled]), [
+    [library, "lens", "保存后检查代码。", false],
+    [executable, "workflows", "编排和执行工作流。", true],
+    [malformed, "index", undefined, true],
+    [native, "todo", "Global tasks.", true],
+  ]);
+  const local = await listExtensions({ scope: "project", cwd: project });
+  assert.equal(local.extensions.find(({ reference }) => reference === native)?.description, "Workspace tasks.");
 });
 
 test("editing Pi defaults resolves modifiers and preserves other tools and settings", async () => {

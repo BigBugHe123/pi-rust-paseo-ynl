@@ -91,6 +91,7 @@ export function ExtensionDetail({
   const { theme, compact } = useUi();
   const marketplace = ext.source.startsWith("marketplace:") ? ext.source.slice("marketplace:".length) : null;
   const info = useRpcQuery(extensionsInfoRpc, { name: marketplace ?? ext.name }, { enabled: Boolean(marketplace), staleTime: 300_000 });
+  const description = ext.description ?? info.data?.description;
   return (
     <Stack gap={24}>
       <Stack gap={12}>
@@ -119,9 +120,9 @@ export function ExtensionDetail({
             <Switch value={ext.enabled} busy={busy} label={`${ext.enabled ? "Disable" : "Enable"} ${ext.name}`} onChange={onToggle} />
           </Row>
         </Row>
-        {info.data?.description ? (
+        {description ? (
           <Txt size="sm" tone="muted" style={{ maxWidth: compact ? undefined : 760 }}>
-            {info.data.description}
+            {description}
           </Txt>
         ) : null}
         {!ext.enabled ? <Notice tone="muted">{t("thisExtensionIsOffSoPiDoes")}</Notice> : null}

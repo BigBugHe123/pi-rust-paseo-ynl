@@ -10,12 +10,14 @@ import type {
   defaultsWriteRpc,
   doctorRpc,
   ExtensionAction,
+  ExtensionInfo,
   extensionsInfoRpc,
   extensionsListRpc,
   extensionsRunRpc,
   extensionsSearchRpc,
   ModelInfo,
   modelsRpc,
+  PackageInfo,
   ScopeName,
   sessionsListRpc,
   sessionsPruneRpc,
@@ -271,6 +273,48 @@ export async function usage(_input: RpcInput<typeof usageRpc>): Promise<RpcOutpu
 
 // Extensions --------------------------------------------------------------------------------
 
+async function describeExtensions(extensions: ExtensionInfo[], packages: PackageInfo[], scope: ScopeName): Promise<ExtensionInfo[]> {
+  const descriptions = new Map<string, Promise<string | undefined>>();
+  const readDescription = (directory: string) => {
+    const file = path.join(directory, "package.json");
+    const existing = descriptions.get(file);
+    if (existing) return existing;
+    const description = readText(file).then((text) => {
+      const manifest = JSON.parse(text?.replace(/^\uFEFF/, "") ?? "null") as { description?: unknown } | null;
+      return typeof manifest?.description === "string" ? manifest.description.trim() || undefined : undefined;
+    }).catch(() => undefined);
+    descriptions.set(file, description);
+    return description;
+  };
+
+  return Promise.all(extensions.map(async (ext) => {
+    const absolute = path.isAbsolute(ext.reference);
+    // Files identify their own package root. Native references identify a configured source.
+    const roots = packages.filter((pkg) => pkg.source === ext.source && pkg.path && (scope === "project" || pkg.scope === "global"));
+    const pkg = absolute
+      ? roots.find((pkg) => {
+        const relative = pkg.path ? path.relative(pkg.path, ext.reference) : "";
+        return relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+      })
+      : roots.find((pkg) => pkg.scope === scope) ?? roots[0];
+    if (pkg?.path) {
+      const description = await readDescription(pkg.path);
+      if (description) return { ...ext, description };
+    }
+    if (!absolute) return ext;
+
+    const parent = path.dirname(path.resolve(ext.reference));
+    const parts = parent.split(path.sep);
+    const extensionsIndex = parts.lastIndexOf("extensions");
+    const root = extensionsIndex < 0 ? parent : parts.slice(0, extensionsIndex + 1).join(path.sep);
+    for (let directory = parent; ; directory = path.dirname(directory)) {
+      const description = await readDescription(directory);
+      if (description) return { ...ext, description };
+      if (directory === root) return ext;
+    }
+  }));
+}
+
 export async function listExtensions({ scope, cwd }: RpcInput<typeof extensionsListRpc>): Promise<RpcOutput<typeof extensionsListRpc>> {
   requireCwd(scope, cwd);
   const flags = scopeFlags(scope);
@@ -279,9 +323,10 @@ export async function listExtensions({ scope, cwd }: RpcInput<typeof extensionsL
     runPi(["list", ...(scope === "project" ? ["--approve"] : [])], { cwd, timeoutMs: 60_000, env: { PI_OFFLINE: "1" } }),
   ]);
   if (extensions.code !== 0) throw new Error(extensions.stderr.trim() || "pi extensions list failed");
+  const installedPackages = packages.code === 0 ? parsePackageList(packages.stdout) : [];
   return {
-    extensions: parseExtensionList(extensions.stdout),
-    packages: packages.code === 0 ? parsePackageList(packages.stdout) : [],
+    extensions: await describeExtensions(parseExtensionList(extensions.stdout), installedPackages, scope),
+    packages: installedPackages,
   };
 }
 
