@@ -6,7 +6,12 @@ export const chatPolicyLauncherSource = `
 import { spawn } from "node:child_process";
 const [extension, directory, defaultPermission, command, ...args] = process.argv.slice(2);
 const piRpc = args.some((arg, index) => arg === "--mode=rpc" || (arg === "--mode" && args[index + 1] === "rpc"));
-const env = piRpc ? { ...process.env, PASEO_PI_CHAT_POLICY_DIR: directory, PASEO_PI_CHAT_PERMISSION: defaultPermission } : process.env;
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+if (piRpc) {
+  env.PASEO_PI_CHAT_POLICY_DIR = directory;
+  env.PASEO_PI_CHAT_PERMISSION = defaultPermission;
+}
 const child = spawn(command, piRpc ? [...args, "--extension", extension] : args, { env, stdio: "inherit", windowsHide: true });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => child.kill(signal));

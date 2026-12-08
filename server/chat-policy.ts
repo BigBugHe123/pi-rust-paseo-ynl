@@ -43,9 +43,20 @@ export class ChatToolPolicyRuntime {
       void paseo.agents.ref(request.agentId).setMetadata({ [CHAT_AGENT_ID]: request.agentId })
         .catch((error) => console.error("Could not identify the Pi chat:", error));
     }
+    // Paseo strips Electron runtime flags from the launched session environment.
+    const nodeCommand: [string, ...string[]] = process.versions.electron && process.platform !== "win32"
+      ? ["/usr/bin/env", "ELECTRON_RUN_AS_NODE=1", process.execPath]
+      : [process.execPath];
     return {
       ...request,
-      wrap: [...(request.wrap ?? []), process.execPath, this.launcher, this.extension, this.directory(request.agentId), currentSettings().permissionMode],
+      wrap: [
+        ...(request.wrap ?? []),
+        ...nodeCommand,
+        this.launcher,
+        this.extension,
+        this.directory(request.agentId),
+        currentSettings().permissionMode,
+      ],
     };
   }
 
