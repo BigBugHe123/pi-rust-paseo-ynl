@@ -39,10 +39,29 @@ export default function (pi) {
           }];
         }).sort((a, b) => a.name.localeCompare(b.name));
 
-        if (request.type === "chatgpt-device") {
-          if (!providers.some((provider) => provider.id === "openai")) {
-            throw new Error("Pi does not expose ChatGPT sign-in.");
+        if (request.type === "model-details") {
+          const model = registry.findOfType("chat", request.provider, request.id);
+          if (!model) throw new Error("This catalog chat model is no longer available.");
+          const { contextWindow, maxTokens, reasoning, input } = model;
+          send(ctx, "result", { contextWindow, maxTokens, reasoning, input });
+          return;
+        }
+        if (request.type === "logout") {
+          if (!providers.some((provider) => provider.id === request.provider && provider.signedIn)) {
+            throw new Error("This provider has no saved subscription login.");
           }
+          const runtime = await ModelRuntime.create({ refreshOnCreate: false });
+          await runtime.logout(request.provider);
+          send(ctx, "result", true);
+          return;
+        }
+        if (request.type === "chatgpt-device" || request.type === "login") {
+          const id = request.type === "chatgpt-device" ? "openai" : request.provider;
+          const provider = providers.find((entry) => entry.id === id);
+          if (!provider) throw new Error("Pi does not expose this subscription login.");
+          if (provider.signedIn) throw new Error("Sign out of this provider before signing in again.");
+        }
+        if (request.type === "chatgpt-device") {
           const settings = SettingsManager.create(ctx.cwd);
           const device = settings.getOrCreateDeviceId();
           await settings.flush();
@@ -52,9 +71,6 @@ export default function (pi) {
         }
         if (request.type === "login") {
           const id = request.provider;
-          if (!providers.some((provider) => provider.id === id)) {
-            throw new Error("Pi does not expose this subscription login.");
-          }
           const runtime = await ModelRuntime.create({ refreshOnCreate: false });
           await runtime.login(id, "oauth", {
             notify: (event) => send(ctx, "event", event),

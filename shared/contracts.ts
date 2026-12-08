@@ -191,6 +191,7 @@ export const configuredModelsRpc = defineRpc({
   input: z.object({}),
   output: z.object({
     models: z.array(z.object({ provider: z.string(), id: z.string(), name: z.string() })),
+    keyConnections: z.array(z.string()).optional(),
     connections: z.array(z.string()),
   }),
 });
@@ -209,6 +210,25 @@ const editableModel = z.object({
   imageInput: z.boolean(),
   cost: modelCostSchema,
   thinkingLevelMap: modelThinkingSchema,
+});
+
+const catalogCapabilities = z.object({
+  contextWindow: tokenLimit,
+  maxTokens: tokenLimit,
+  reasoning: z.boolean(),
+  imageInput: z.boolean(),
+});
+
+export const catalogModelDetailsRpc = defineRpc({
+  name: "pi.models.catalog.details",
+  input: modelTarget,
+  output: catalogCapabilities.extend({ overridden: z.boolean() }),
+});
+
+export const editCatalogModelRpc = defineRpc({
+  name: "pi.models.catalog.edit",
+  input: modelTarget.extend({ changes: catalogCapabilities.partial().strict().nullable() }),
+  output: z.object({ refreshError: z.string().optional() }),
 });
 
 export const discoverConfiguredModelRpc = defineRpc({

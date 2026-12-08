@@ -231,9 +231,15 @@ test("batch import preserves configured models and saves one key for the entire 
   const input = importModelsRpc.input.parse({
     provider: "gateway", baseUrl: "https://example.test/v1", api: "openai-completions", apiKey: "$GATEWAY_KEY",
     providerHeaders: [{ name: "X-Gateway", value: "$GATEWAY_HEADER" }],
-    models: [{ id: "existing", name: "Remote name" }, { id: "builtin" }, { id: "new", contextWindow: 2048 }, { id: "new" }],
+    models: [
+      { id: "existing", name: "Remote name" },
+      { id: "builtin" },
+      { id: "new", contextWindow: 2048 },
+      { id: "new" },
+      { id: "vision", contextWindow: 32768, maxTokens: 4096, reasoning: true, imageInput: true },
+    ],
   });
-  assert.equal((await withPiProvider(paseo, () => importModels(input, paseo))).added, 1);
+  assert.equal((await withPiProvider(paseo, () => importModels(input, paseo))).added, 2);
   assert.equal((await withPiProvider(paseo, () => importModels(input, paseo))).added, 0);
   assert.equal(refreshed, 1);
   const { providers } = JSON.parse(readFileSync(file, "utf8"));
@@ -241,6 +247,9 @@ test("batch import preserves configured models and saves one key for the entire 
   assert.deepEqual(providers.gateway.headers, { "X-Keep": "existing", "X-Gateway": "$GATEWAY_HEADER" });
   assert.deepEqual(providers.gateway.models, [configured, {
     id: "new", name: "new", baseUrl: input.baseUrl, api: input.api, contextWindow: 2048, maxTokens: 2048,
+  }, {
+    id: "vision", name: "vision", baseUrl: input.baseUrl, api: input.api,
+    contextWindow: 32768, maxTokens: 4096, reasoning: true, input: ["text", "image"],
   }]);
 });
 
@@ -255,7 +264,7 @@ test("editing one custom model preserves its connection, secrets, and sibling mo
     config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
     providers: { refresh: async () => ({ acknowledged: true }) },
   } as unknown as PaseoApi;
-  assert.deepEqual(await withPiProvider(paseo, () => configuredModels({})), { connections: ["gateway"], models: [
+  assert.deepEqual(await withPiProvider(paseo, () => configuredModels({})), { connections: ["gateway"], keyConnections: ["gateway"], models: [
     { provider: "gateway", id: "first", name: "first" },
     { provider: "gateway", id: "second", name: "Second" },
   ] });
@@ -281,17 +290,25 @@ test("replacing a provider API key saves the Pi config value and preserves other
   mkdirSync(dir);
   const file = path.join(dir, "auth.json");
   const oauth = { type: "oauth", access: "access", refresh: "refresh", expires: 123456 };
-  writeFileSync(path.join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "$CONFIG_KEY" }, other: { baseUrl: "https://example.test" } } }));
-  writeFileSync(file, JSON.stringify({ gateway: { type: "api_key", key: "old", env: { REGION: "test" } }, other: oauth }));
+  const models = [{ id: "first" }, { id: "second" }];
+  writeFileSync(path.join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "$CONFIG_KEY", models }, other: { baseUrl: "https://example.test" } } }));
+  writeFileSync(file, JSON.stringify({
+    gateway: { type: "api_key", key: "old", env: { REGION: "test" } },
+    authOnly: { type: "api_key", key: "old" },
+    other: oauth,
+  }));
   const paseo = {
     config: { get: async () => ({ config: { providers: { pi: { env: { PI_CODING_AGENT_DIR: dir } } } } }) },
     providers: { refresh: async () => ({ acknowledged: true }) },
   } as unknown as PaseoApi;
+  assert.deepEqual((await withPiProvider(paseo, () => configuredModels({}))).keyConnections, ["gateway", "authOnly"]);
   await withPiProvider(paseo, () => setModelProviderKey({ provider: "gateway", apiKey: "$NEW_KEY" }, paseo));
+  await withPiProvider(paseo, () => setModelProviderKey({ provider: "authOnly", apiKey: "$OTHER_KEY" }, paseo));
   await assert.rejects(withPiProvider(paseo, () => setModelProviderKey({ provider: "other", apiKey: "new" }, paseo)), /saved sign-in/);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { other: oauth });
   assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "models.json"), "utf8")).providers, {
-    gateway: { apiKey: "$NEW_KEY" }, other: { baseUrl: "https://example.test" },
+    gateway: { apiKey: "$NEW_KEY", models }, other: { baseUrl: "https://example.test" },
+    authOnly: { apiKey: "$OTHER_KEY" },
   });
 });
 

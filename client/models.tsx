@@ -68,6 +68,86 @@ function discoveredModelFields(model: DiscoveredModel) {
   };
 }
 
+type ImportCapabilities = {
+  contextWindow: string;
+  maxTokens: string;
+  reasoning?: boolean;
+  imageInput?: boolean;
+};
+
+const importModelSchema = importModelsRpc.input.shape.models.element;
+
+function importCapabilities(model: DiscoveredModel): ImportCapabilities {
+  return {
+    contextWindow: model.contextWindow?.toString() ?? "",
+    maxTokens: model.maxTokens === undefined ? "" : String(
+      Math.min(model.maxTokens, model.contextWindow ?? CUSTOM_MODEL_DEFAULT_CONTEXT),
+    ),
+    reasoning: model.reasoning,
+    imageInput: model.imageInput,
+  };
+}
+
+function importModelWithCapabilities(model: DiscoveredModel, draft: ImportCapabilities) {
+  return {
+    ...model,
+    contextWindow: draft.contextWindow.trim() ? Number(draft.contextWindow) : undefined,
+    maxTokens: draft.maxTokens.trim() ? Number(draft.maxTokens) : undefined,
+    reasoning: draft.reasoning,
+    imageInput: draft.imageInput,
+    thinkingLevelMap: draft.reasoning === false ? undefined : model.thinkingLevelMap,
+  };
+}
+
+function ImportCapabilityFields({
+  draft,
+  model,
+  onChange,
+}: {
+  draft: ImportCapabilities;
+  model: DiscoveredModel;
+  onChange: (change: Partial<ImportCapabilities>) => void;
+}) {
+  const { t } = usePiTranslation();
+  const contextValid = importModelSchema.shape.contextWindow.safeParse(model.contextWindow).success;
+  const outputValid = importModelSchema.shape.maxTokens.safeParse(model.maxTokens).success;
+  const context = contextValid ? model.contextWindow ?? CUSTOM_MODEL_DEFAULT_CONTEXT : CUSTOM_MODEL_DEFAULT_CONTEXT;
+  const capabilityOptions = [
+    { value: "unknown", label: t("customModelImportUnknownCapability") },
+    { value: "on", label: t("yes") },
+    { value: "off", label: t("no") },
+  ] as const;
+  return (
+    <Row gap={12} wrap>
+      <Field
+        label={t("customModelContext")}
+        value={draft.contextWindow}
+        placeholder={t("customModelImportUnknownTokens", { count: CUSTOM_MODEL_DEFAULT_CONTEXT })}
+        onChangeText={(contextWindow) => onChange({ contextWindow })}
+        error={contextValid ? undefined : t("customModelImportInvalidTokens")}
+      />
+      <Field
+        label={t("customModelOutput")}
+        value={draft.maxTokens}
+        placeholder={t("customModelImportUnknownTokens", { count: Math.min(CUSTOM_MODEL_DEFAULT_MAX_TOKENS, context) })}
+        onChangeText={(maxTokens) => onChange({ maxTokens })}
+        error={!outputValid ? t("customModelImportInvalidTokens") :
+          contextValid && model.maxTokens !== undefined && model.maxTokens > context
+            ? t("customModelOutputTooLarge") : undefined}
+      />
+      {(["reasoning", "imageInput"] as const).map((key) => (
+        <Chips
+          key={key}
+          label={t(key === "reasoning" ? "customModelReasoning" : "customModelImages")}
+          options={capabilityOptions}
+          value={draft[key] === undefined ? "unknown" : draft[key] ? "on" : "off"}
+          onChange={(value) => onChange({ [key]: value === "unknown" ? undefined : value === "on" })}
+        />
+      ))}
+    </Row>
+  );
+}
+
 export function ModelSettings() {
   const { t } = usePiTranslation();
   const [tab, setTab] = useState<"existing" | "add" | "subscriptions">("existing");
@@ -177,6 +257,8 @@ function AddModel() {
   const [remoteFilter, setRemoteFilter] = useState("");
   const [remoteLimit, setRemoteLimit] = useState(DISCOVERY_PAGE_SIZE);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [importDrafts, setImportDrafts] = useState<ReadonlyMap<string, ImportCapabilities>>(() => new Map());
+  const [manualImportOpen, setManualImportOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const add = useRpcMutation(addCustomModelRpc, {
     invalidates: [modelsRpc.name, configuredModelsRpc.name, "pi.auth.check"],
@@ -211,22 +293,31 @@ function AddModel() {
   }, [remote, remoteFilter]);
   const shownModels = remoteMatches.slice(0, remoteLimit);
   const providerId = importModelsRpc.input.shape.provider.safeParse(form.provider);
-  const canImport = providerId.success && !importList.isPending && Boolean(remote?.models.length);
+  const importModels = (remote?.models ?? []).map((model) => {
+    const draft = importDrafts.get(model.id);
+    return draft ? importModelWithCapabilities(model, draft) : model;
+  });
+  const selectedModels = importModels.filter(({ id }) => selectedIds.has(id));
+  const invalidDrafts = new Set(importModels.filter((model) => importDrafts.has(model.id) && (
+    !importModelSchema.safeParse(model).success ||
+    (model.maxTokens ?? 0) > (model.contextWindow ?? CUSTOM_MODEL_DEFAULT_CONTEXT)
+  )).map(({ id }) => id));
+  const canImport = providerId.success && !importList.isPending;
+  const canImportSelected = selectedModels.length > 0 && selectedModels.every(({ id }) => !invalidDrafts.has(id));
+  const canImportAll = importModels.length > 0 && invalidDrafts.size === 0;
   const importDiscovered = (onlySelected: boolean) => {
     if (!remote || !connection.success || !providerId.success) return;
-    const models = onlySelected
-      ? remote.models.filter(({ id }) => selectedIds.has(id))
-      : remote.models;
-    if (models.length)
-      importList.mutate({
-        ...connection.data,
-        provider: providerId.data,
-        baseUrl: remote.baseUrl,
-        models,
-      });
+    if (onlySelected ? !canImportSelected : !canImportAll) return;
+    importList.mutate({
+      ...connection.data,
+      provider: providerId.data,
+      baseUrl: remote.baseUrl,
+      models: onlySelected ? selectedModels : importModels,
+    });
   };
   const useDiscoveredModel = (model: DiscoveredModel) => {
     setForm((current) => ({ ...current, ...discoveredModelFields(model) }));
+    setManualImportOpen(true);
     add.reset();
   };
 
@@ -269,6 +360,7 @@ function AddModel() {
             add.reset();
             discovery.reset();
             setSelectedIds(new Set());
+            setImportDrafts(new Map());
             importList.reset();
           }}
           options={[
@@ -321,6 +413,7 @@ function AddModel() {
             setRemoteFilter("");
             setRemoteLimit(DISCOVERY_PAGE_SIZE);
             setSelectedIds(new Set());
+            setImportDrafts(new Map());
             importList.reset();
             discovery.mutate(connection.data);
           }}
@@ -339,37 +432,49 @@ function AddModel() {
                 setRemoteLimit(DISCOVERY_PAGE_SIZE);
               }}
             />
-            {shownModels.map((model) => (
-              <Row key={model.id} gap={8} justify="space-between" wrap>
-                <Stack gap={2}>
-                <SettingsSwitch
-                  label={
-                    model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id
-                  }
-                  value={selectedIds.has(model.id)}
-                  onValueChange={(checked) =>
-                    setSelectedIds((current) => {
-                      const next = new Set(current);
-                      if (checked) next.add(model.id);
-                      else next.delete(model.id);
-                      return next;
-                    })
-                  }
-                />
-                {model.reasoning === true || model.imageInput === true ? (
-                  <Txt size="xs" tone="muted">
-                    {[model.reasoning === true ? t("customModelReasoning") : "", model.imageInput === true ? t("customModelImages") : ""].filter(Boolean).join(" · ")}
-                  </Txt>
-                ) : null}
-                </Stack>
-                <Button
-                  label={t("use")}
-                  small
-                  variant="ghost"
-                  onPress={() => useDiscoveredModel(model)}
-                />
-              </Row>
-            ))}
+            {shownModels.map((model) => {
+              const draft = importDrafts.get(model.id) ?? importCapabilities(model);
+              const configured = importModelWithCapabilities(model, draft);
+              return (
+                <Card key={model.id}>
+                  <Row gap={8} justify="space-between" wrap>
+                    <SettingsSwitch
+                      label={model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}
+                      value={selectedIds.has(model.id)}
+                      onValueChange={(checked) =>
+                        setSelectedIds((current) => {
+                          const next = new Set(current);
+                          if (checked) next.add(model.id);
+                          else next.delete(model.id);
+                          return next;
+                        })
+                      }
+                    />
+                    <Button
+                      label={t("use")}
+                      small
+                      variant="ghost"
+                      disabled={invalidDrafts.has(model.id)}
+                      onPress={() => useDiscoveredModel(configured)}
+                    />
+                  </Row>
+                  <ImportCapabilityFields
+                    draft={draft}
+                    model={configured}
+                    onChange={(change) => {
+                      setImportDrafts((current) => new Map(current).set(model.id, {
+                        ...(current.get(model.id) ?? importCapabilities(model)),
+                        ...change,
+                      }));
+                      if (!importList.isPending) importList.reset();
+                    }}
+                  />
+                </Card>
+              );
+            })}
+            {invalidDrafts.size > 0 ? (
+              <Txt tone="danger">{t("customModelImportInvalidDrafts", { count: invalidDrafts.size })}</Txt>
+            ) : null}
             {remoteMatches.length === 0 ? <Txt tone="muted">{t("noModelsMatch")}</Txt> : null}
             {remoteMatches.length > remoteLimit ? (
               <Button
@@ -393,13 +498,13 @@ function AddModel() {
                 label={t("customModelImportSelected", { count: selectedIds.size })}
                 variant="primary"
                 busy={importList.isPending}
-                disabled={!canImport || selectedIds.size === 0}
+                disabled={!canImport || !canImportSelected}
                 onPress={() => importDiscovered(true)}
               />
               <Button
                 label={t("customModelImportAll")}
                 variant="outline"
-                disabled={!canImport}
+                disabled={!canImport || !canImportAll}
                 onPress={() => importDiscovered(false)}
               />
             </Row>
@@ -410,58 +515,68 @@ function AddModel() {
           <Txt>{t("customModelImported", { count: importList.data.added })}</Txt>
         ) : null}
         {importList.data?.refreshError ? <ErrorBox error={importList.data.refreshError} /> : null}
-        <Field label={t("customModelId")} value={form.id} onChangeText={field("id")} />
-        <Field label={t("customModelName")} value={form.name} onChangeText={field("name")} />
-        <ModelCapabilityFields
-          model={form}
-          onChange={(change) => setForm((current) => ({ ...current, ...change }))}
-        />
         <Button
-          label={t("customModelAdvanced")}
+          label={t("customModelManualImport")}
+          icon={manualImportOpen ? "ChevronDown" : "ChevronRight"}
           variant="outline"
-          onPress={() => setAdvanced(!advanced)}
+          onPress={() => setManualImportOpen((open) => !open)}
         />
-        {advanced ? (
+        {manualImportOpen ? (
           <Stack gap={12}>
-            <Field
-              label={t("customModelUrlOverride")}
-              value={form.modelBaseUrl}
-              onChangeText={field("modelBaseUrl")}
+            <Field label={t("customModelId")} value={form.id} onChangeText={field("id")} />
+            <Field label={t("customModelName")} value={form.name} onChangeText={field("name")} />
+            <ModelCapabilityFields
+              model={form}
+              onChange={(change) => setForm((current) => ({ ...current, ...change }))}
             />
-            <Chips
-              label={t("customModelApiOverride")}
-              value={form.modelApi}
-              onChange={field("modelApi")}
-              options={[
-                { value: "", label: t("customModelInherit") },
-                ...supportedApis.map((value) => ({ value, label: value })),
-              ]}
+            <Button
+              label={t("customModelAdvanced")}
+              variant="outline"
+              onPress={() => setAdvanced(!advanced)}
             />
-            <ModelTuningFields
-              reasoning={form.reasoning}
-              thinking={form.thinkingLevelMap}
-              cost={form.cost}
-              onThinkingChange={field("thinkingLevelMap")}
-              onCostChange={field("cost")}
-            />
-            <Txt weight="600">{t("customModelHeaders")}</Txt>
-            <HeaderFields rows={form.headers} onChange={field("headers")} />
+            {advanced ? (
+              <Stack gap={12}>
+                <Field
+                  label={t("customModelUrlOverride")}
+                  value={form.modelBaseUrl}
+                  onChangeText={field("modelBaseUrl")}
+                />
+                <Chips
+                  label={t("customModelApiOverride")}
+                  value={form.modelApi}
+                  onChange={field("modelApi")}
+                  options={[
+                    { value: "", label: t("customModelInherit") },
+                    ...supportedApis.map((value) => ({ value, label: value })),
+                  ]}
+                />
+                <ModelTuningFields
+                  reasoning={form.reasoning}
+                  thinking={form.thinkingLevelMap}
+                  cost={form.cost}
+                  onThinkingChange={field("thinkingLevelMap")}
+                  onCostChange={field("cost")}
+                />
+                <Txt weight="600">{t("customModelHeaders")}</Txt>
+                <HeaderFields rows={form.headers} onChange={field("headers")} />
+              </Stack>
+            ) : null}
+            {add.error ? <ErrorBox error={add.error} /> : null}
+            {add.data ? <Txt>{t("customModelSaved", { path: add.data.path })}</Txt> : null}
+            {add.data?.refreshError ? <ErrorBox error={add.data.refreshError} /> : null}
+            <Row justify="flex-end">
+              <Button
+                label={t("addCustomModel")}
+                variant="primary"
+                busy={add.isPending}
+                disabled={!validated.success || add.isPending}
+                onPress={() => {
+                  if (validated.success) add.mutate(validated.data);
+                }}
+              />
+            </Row>
           </Stack>
         ) : null}
-        {add.error ? <ErrorBox error={add.error} /> : null}
-        {add.data ? <Txt>{t("customModelSaved", { path: add.data.path })}</Txt> : null}
-        {add.data?.refreshError ? <ErrorBox error={add.data.refreshError} /> : null}
-        <Row justify="flex-end">
-          <Button
-            label={t("addCustomModel")}
-            variant="primary"
-            busy={add.isPending}
-            disabled={!validated.success || add.isPending}
-            onPress={() => {
-              if (validated.success) add.mutate(validated.data);
-            }}
-          />
-        </Row>
       </Card>
     </Stack>
   );

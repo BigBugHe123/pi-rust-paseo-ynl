@@ -3,7 +3,7 @@ import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { providerLoginAnswerRpc, providerLoginCancelRpc, providerLoginListRpc, providerLoginStartRpc, providerLoginStatusRpc, type providerLoginOption } from "../shared/provider-login";
+import { providerLoginAnswerRpc, providerLoginCancelRpc, providerLoginListRpc, providerLoginStartRpc, providerLoginStatusRpc, providerLogoutRpc, type providerLoginOption } from "../shared/provider-login";
 import { usePiTranslation } from "./messages";
 import { poll, useRpcMutation, useRpcQuery } from "./queries";
 import { Badge, Button, Card, ErrorBox, Field, Notice, Row, Spinner, Stack, Txt, UiModal, errorMessage } from "./ui";
@@ -17,6 +17,11 @@ export function ProviderLogins() {
   const providers = useRpcQuery(providerLoginListRpc, {});
   const [selected, setSelected] = useState<Provider>();
   const [search, setSearch] = useState("");
+  const [signingOut, setSigningOut] = useState<string>();
+  const logout = useRpcMutation(providerLogoutRpc, {
+    invalidates: loginQueries,
+    onSuccess: () => setSigningOut(undefined),
+  });
   if (providers.isPending) return <Spinner label={t("loading")} />;
   if (providers.error) return <ErrorBox error={providers.error} />;
 
@@ -44,9 +49,34 @@ export function ProviderLogins() {
             {provider.signedIn ? <Badge label={t("loggedIn")} tone="success" /> : null}
           </Row>
           <Txt size="sm" mono>{provider.id}</Txt>
-          <Button small label={t("providerWebLogin")} icon="LogIn" onPress={() => setSelected(provider)} />
+          {provider.signedIn ? (
+            signingOut !== provider.id ? (
+              <Button small variant="outline" label={t("signOut")} icon="LogOut"
+                disabled={logout.isPending} onPress={() => {
+                  logout.reset();
+                  setSigningOut(provider.id);
+                }} />
+            ) : null
+          ) : (
+            <Button small label={t("providerWebLogin")} icon="LogIn"
+              disabled={logout.isPending} onPress={() => setSelected(provider)} />
+          )}
+          {signingOut === provider.id ? (
+            <Stack gap={8}>
+              <Txt>{t("providerSignOutConfirm", { provider: provider.name })}</Txt>
+              {logout.variables?.provider === provider.id && logout.error ? <ErrorBox error={logout.error} /> : null}
+              <Row gap={8} wrap>
+                <Button small variant="ghost" label={t("cancel")} disabled={logout.isPending}
+                  onPress={() => setSigningOut(undefined)} />
+                <Button small variant="primary" label={t("signOut")} busy={logout.isPending}
+                  disabled={!provider.signedIn || logout.isPending}
+                  onPress={() => logout.mutate({ provider: provider.id })} />
+              </Row>
+            </Stack>
+          ) : null}
         </Card>
       ))}
+      {logout.data?.refreshError ? <ErrorBox error={logout.data.refreshError} /> : null}
       {!visible.length ? <Txt>{t("providerNoMatches")}</Txt> : null}
       {selected ? <WebLogin provider={selected} onClose={() => setSelected(undefined)} /> : null}
     </Stack>

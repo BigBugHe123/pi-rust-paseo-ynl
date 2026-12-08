@@ -4,6 +4,7 @@ import { URL } from "node:url";
 import {
   providerLoginEvent,
   providerLoginListRpc,
+  type providerLogoutRpc,
   type providerLoginAnswerRpc,
   type providerLoginStartRpc,
   type providerLoginStatusRpc,
@@ -20,6 +21,7 @@ type Login = { status: Status; controller: AbortController; answer?: (value: str
 const sessions = new Map<string, Login>();
 const ttl = 10 * 60_000;
 let activeLogin: Login | undefined;
+let signingOut = false;
 
 function updateCallbackFallback(status: Status): void {
   const { prompt, events } = status;
@@ -39,8 +41,26 @@ export async function listProviderLogins(
   );
 }
 
+export async function logoutProvider(
+  { provider }: RpcInput<typeof providerLogoutRpc>,
+  paseo: PaseoApi,
+): Promise<RpcOutput<typeof providerLogoutRpc>> {
+  if (activeLogin || signingOut) {
+    throw new Error("Finish the sign-in or sign-out already in progress first.");
+  }
+  signingOut = true;
+  try {
+    await withPiExtension(providerLoginCommand, providerLoginExtension, (rpc) =>
+      requestPiExtension(rpc, providerLoginCommand, { type: "logout", provider }),
+    );
+    return { refreshError: await refreshPiModels(paseo) };
+  } finally {
+    signingOut = false;
+  }
+}
+
 export function startProviderLogin({ provider }: RpcInput<typeof providerLoginStartRpc>, paseo: PaseoApi): Status {
-  if (activeLogin) {
+  if (activeLogin || signingOut) {
     throw new Error("Finish or cancel the sign-in already in progress first.");
   }
   const id = randomUUID();

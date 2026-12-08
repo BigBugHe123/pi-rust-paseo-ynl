@@ -2,18 +2,22 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   configuredModelsRpc,
+  catalogModelDetailsRpc,
+  editCatalogModelRpc,
   customModelDetailsRpc,
   defaultToolsReadRpc,
   defaultToolsWriteRpc,
   editCustomModelRpc,
   modelsRpc,
   removeModelProviderRpc,
+  setModelProviderKeyRpc,
 } from "../shared/contracts";
 import { chatToolDefaultsRpc } from "../shared/chat-policy";
+import { CatalogModelEditor } from "./catalog-model-editor";
 import { CustomModelEditor } from "./custom-model-editor";
 import { usePiTranslation } from "./messages";
 import { useRpcMutation, useRpcQuery } from "./queries";
-import { Badge, Button, Card, ErrorBox, Field, Row, Spinner, Stack, Txt } from "./ui";
+import { Badge, Button, Card, ErrorBox, Field, IconButton, Row, Spinner, Stack, Txt } from "./ui";
 
 const PAGE_SIZE = 20;
 
@@ -24,6 +28,12 @@ export function ExistingModels() {
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [customOnly, setCustomOnly] = useState(false);
   const [removeProvider, setRemoveProvider] = useState<string>();
+  const [keyProvider, setKeyProvider] = useState<string>();
+  const [apiKey, setApiKey] = useState("");
+  const closeKeyEditor = () => {
+    setKeyProvider(undefined);
+    setApiKey("");
+  };
   const [edit, setEdit] = useState<{ provider: string; id: string } | null>(null);
   const catalog = useRpcQuery(modelsRpc, {}, { staleTime: 300_000 });
   const refreshCatalog = useRpcMutation(modelsRpc, {
@@ -40,6 +50,16 @@ export function ExistingModels() {
     ],
     onSuccess: () => setEdit(null),
   });
+  const saveCatalogModel = useRpcMutation(editCatalogModelRpc, {
+    invalidates: [modelsRpc.name, catalogModelDetailsRpc.name],
+    onSuccess: () => setEdit(null),
+  });
+  const saveKey = useRpcMutation(setModelProviderKeyRpc, {
+    invalidates: [modelsRpc.name, configuredModelsRpc.name, "pi.auth.check"],
+    toastErrors: false,
+    onSuccess: closeKeyEditor,
+  });
+  const keyInput = setModelProviderKeyRpc.input.safeParse({ provider: keyProvider, apiKey });
   const remove = useRpcMutation(removeModelProviderRpc, {
     invalidates: [modelsRpc.name, configuredModelsRpc.name, customModelDetailsRpc.name, "pi.auth.check"],
     onSuccess: () => {
@@ -75,6 +95,7 @@ export function ExistingModels() {
     .sort((a, b) => a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
   const groups = new Map<string, typeof filtered>();
   const connections = new Set(configured.data?.connections);
+  const keyConnections = new Set(configured.data?.keyConnections);
   if (!customOnly) {
     for (const provider of connections) {
       if (provider.toLowerCase().includes(search)) groups.set(provider, []);
@@ -96,9 +117,10 @@ export function ExistingModels() {
     configured.error ??
     defaults.error ??
     saveModel.error ??
+    saveCatalogModel.error ??
     remove.error ??
     saveDefault.error;
-  const refreshError = remove.data?.refreshError ?? saveModel.data?.refreshError ?? saveDefault.data?.refreshError;
+  const refreshError = remove.data?.refreshError ?? saveModel.data?.refreshError ?? saveCatalogModel.data?.refreshError ?? saveKey.data?.refreshError ?? saveDefault.data?.refreshError;
   return (
     <Card>
       <Row gap={8} justify="space-between" wrap>
@@ -165,27 +187,66 @@ export function ExistingModels() {
               <Txt weight="600">{provider} · {group.length}</Txt>
               <Row gap={8} wrap>
                 {group.length ? (
-                  <Button
+                  <IconButton
+                    icon={limit ? "ChevronDown" : "ChevronRight"}
                     label={t(limit ? "existingModelsCollapse" : "existingModelsExpand")}
-                    small
-                    variant="outline"
                     onPress={() => setLimits((previous) => ({ ...previous, [provider]: limit ? 0 : PAGE_SIZE }))}
                   />
                 ) : null}
+                {keyConnections.has(provider) && keyProvider !== provider ? (
+                  <IconButton
+                    icon="Pencil"
+                    label={t("existingModelsEditProviderKey")}
+                    disabled={saveKey.isPending || remove.isPending}
+                    onPress={() => {
+                      saveKey.reset();
+                      setApiKey("");
+                      setEdit(null);
+                      setRemoveProvider(undefined);
+                      setKeyProvider(provider);
+                    }}
+                  />
+                ) : null}
                 {connections.has(provider) ? (
-                  <Button
+                  <IconButton
+                    icon="Trash2"
+                    tone="danger"
                     label={t("existingModelsRemoveGroup")}
-                    small
-                    variant="outline"
-                    disabled={remove.isPending || saveModel.isPending}
+                    disabled={remove.isPending || saveModel.isPending || saveKey.isPending}
                     onPress={() => {
                       setEdit(null);
+                      closeKeyEditor();
                       setRemoveProvider(provider);
                     }}
                   />
                 ) : null}
               </Row>
             </Row>
+            {keyProvider === provider ? (
+              <Stack gap={8}>
+                <Field
+                  label={t("customModelNewKey")}
+                  hint={t("customModelNewKeyHint", { provider })}
+                  placeholder="$PROVIDER_API_KEY"
+                  value={apiKey}
+                  onChangeText={setApiKey}
+                  secret
+                />
+                {saveKey.error ? <ErrorBox error={saveKey.error} /> : null}
+                <Row gap={8} justify="flex-end" wrap>
+                  <Button label={t("cancel")} variant="ghost" disabled={saveKey.isPending}
+                    onPress={closeKeyEditor} />
+                  <Button label={t("customModelSaveKey")} variant="primary" busy={saveKey.isPending}
+                    disabled={!keyInput.success || saveKey.isPending}
+                    onPress={() => {
+                      if (keyInput.success) saveKey.mutate(keyInput.data);
+                    }} />
+                </Row>
+              </Stack>
+            ) : null}
+            {saveKey.isSuccess && saveKey.variables?.provider === provider ? (
+              <Txt>{t("customModelKeySaved")}</Txt>
+            ) : null}
             {removeProvider === provider ? (
               <Stack gap={8}>
                 <Txt>{t("existingModelsRemoveGroupConfirm", { provider })}</Txt>
@@ -223,27 +284,34 @@ export function ExistingModels() {
                           onPress={() => updateDefault({ provider, id })}
                         />
                       ) : null}
-                      {custom ? (
-                        <Button
-                          label={t("edit")}
-                          variant="outline"
-                          small
-                          disabled={saveModel.isPending || remove.isPending}
-                          onPress={() => {
-                            setRemoveProvider(undefined);
-                            setEdit({ provider, id });
-                          }}
-                        />
-                      ) : null}
+                      <Button
+                        label={t("edit")}
+                        variant="outline"
+                        small
+                        disabled={saveModel.isPending || saveCatalogModel.isPending || remove.isPending || saveKey.isPending}
+                        onPress={() => {
+                          setRemoveProvider(undefined);
+                          closeKeyEditor();
+                          setEdit({ provider, id });
+                        }}
+                      />
                     </Row>
                   </Row>
-                  {editing ? (
+                  {editing && custom ? (
                     <CustomModelEditor
                       provider={provider}
                       id={id}
                       pending={saveModel.isPending}
                       onCancel={() => setEdit(null)}
                       onSave={(changes) => saveModel.mutate({ provider, id, changes })}
+                    />
+                  ) : editing ? (
+                    <CatalogModelEditor
+                      provider={provider}
+                      id={id}
+                      pending={saveCatalogModel.isPending}
+                      onCancel={() => setEdit(null)}
+                      onSave={(changes) => saveCatalogModel.mutate({ provider, id, changes })}
                     />
                   ) : null}
                 </Stack>

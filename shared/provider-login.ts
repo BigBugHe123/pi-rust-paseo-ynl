@@ -43,6 +43,11 @@ const session = z.object({
 export const providerLoginStartRpc = defineRpc({
   name: "pi.provider-login.start", input: z.object({ provider: z.string().min(1).max(200) }).strict(), output: session,
 });
+export const providerLogoutRpc = defineRpc({
+  name: "pi.provider-login.logout",
+  input: providerLoginStartRpc.input,
+  output: z.object({ refreshError: z.string().optional() }),
+});
 export const providerLoginStatusRpc = defineRpc({
   name: "pi.provider-login.status", input: z.object({ id }), output: session,
 });

@@ -6,8 +6,6 @@ import {
   editCustomModelRpc,
   CUSTOM_MODEL_DEFAULT_CONTEXT,
   CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
-  setModelProviderKeyRpc,
-  modelsRpc,
 } from "../shared/contracts";
 import { providerLoginListRpc } from "../shared/provider-login";
 import { THINKING_LEVELS } from "../shared/workflow";
@@ -76,11 +74,6 @@ function ModelFields({
   }));
   const [draft, setDraft] = useState(initial);
   const [headers, setHeaders] = useState<NonNullable<Changes["headers"]>>([]);
-  const [apiKey, setApiKey] = useState("");
-  const saveKey = useRpcMutation(setModelProviderKeyRpc, {
-    invalidates: [modelsRpc.name, "pi.auth.check"],
-    onSuccess: () => setApiKey(""),
-  });
   const discovery = useRpcMutation(discoverConfiguredModelRpc, {
     toastErrors: false,
     onSuccess: (model) => setDraft((current) => ({
@@ -90,7 +83,6 @@ function ModelFields({
       thinking: model.thinkingLevelMap ? modelThinkingDraft(model.thinkingLevelMap) : current.thinking,
     })),
   });
-  const keyInput = setModelProviderKeyRpc.input.safeParse({ provider, apiKey });
   const field =
     <K extends keyof typeof draft>(key: K) =>
     (value: (typeof draft)[K]) => {
@@ -151,31 +143,6 @@ function ModelFields({
         onChange={field("api")}
         options={[...inheritApi, ...apis.map((value) => ({ value, label: value }))]}
       />
-      <Field
-        label={t("customModelNewKey")}
-        hint={t("customModelNewKeyHint", { provider })}
-        placeholder="$PROVIDER_API_KEY"
-        value={apiKey}
-        onChangeText={(value) => {
-          setApiKey(value);
-          if (saveKey.isSuccess || saveKey.isError) saveKey.reset();
-        }}
-        secret
-      />
-      {saveKey.error ? <ErrorBox error={saveKey.error} /> : null}
-      {saveKey.data ? <Txt>{t("customModelKeySaved")}</Txt> : null}
-      {saveKey.data?.refreshError ? <ErrorBox error={saveKey.data.refreshError} /> : null}
-      <Row justify="flex-end">
-        <Button
-          label={t("customModelSaveKey")}
-          variant="outline"
-          busy={saveKey.isPending}
-          disabled={pending || saveKey.isPending || !keyInput.success}
-          onPress={() => {
-            if (keyInput.success) saveKey.mutate(keyInput.data);
-          }}
-        />
-      </Row>
       <Button label={t("refreshModelCapabilities")} variant="outline" busy={discovery.isPending}
         onPress={() => discovery.mutate({ provider, id })} />
       {discovery.error ? <ErrorBox error={discovery.error} /> : null}
@@ -201,7 +168,7 @@ function ModelFields({
         <Button
           label={t("cancel")}
           variant="ghost"
-          disabled={pending || saveKey.isPending}
+          disabled={pending}
           onPress={onCancel}
         />
         <Button
@@ -210,7 +177,6 @@ function ModelFields({
           busy={pending}
           disabled={
             pending ||
-            saveKey.isPending ||
             !Object.keys(changes).length ||
             !validated.success ||
             outputTooLarge ||

@@ -2,7 +2,9 @@ import path from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { z } from "zod";
 import {
+  catalogModelDetailsRpc,
   customModelDetailsRpc,
+  type editCatalogModelRpc,
   discoverModelsRpc,
   type discoverConfiguredModelRpc,
   CUSTOM_MODEL_DEFAULT_CONTEXT,
@@ -23,6 +25,8 @@ import { parseConfigObject, readSettingsFile, writeJsonFile } from "./pi-config"
 import type { PaseoApi } from "./paseo";
 import { agentDir, piEnv } from "./pi";
 import { discoverModels } from "./model-discovery";
+import { providerLoginCommand, providerLoginExtension } from "./provider-login-extension";
+import { requestPiExtension, withPiExtension } from "./rpc";
 
 const record = z.record(z.string(), z.unknown());
 
@@ -208,11 +212,15 @@ export async function configuredModels(
   const directory = agentDir();
   const { providers } = await readModelConfig(modelConfigFile());
   const credentials = await readSettingsFile(path.join(directory, "auth.json"));
+  const connectionEntries = Object.entries(providers)
+    .filter(([, entry]) => Object.keys(entry).some((key) => key !== "modelOverrides"));
+  const apiKeyProviders = new Set(Object.entries(credentials)
+    .filter(([, entry]) => record.safeParse(entry).data?.type === "api_key")
+    .map(([id]) => id));
+  const connections = [...new Set([...connectionEntries.map(([id]) => id), ...apiKeyProviders])];
   return {
-    connections: [...new Set([
-      ...Object.keys(providers),
-      ...Object.entries(credentials).filter(([, entry]) => record.safeParse(entry).data?.type === "api_key").map(([id]) => id),
-    ])],
+    connections,
+    keyConnections: connections.filter((id) => !Object.hasOwn(credentials, id) || apiKeyProviders.has(id)),
     models: Object.entries(providers).flatMap(([provider, entry]) =>
       (entry.models ?? []).map((model) => ({
         provider,
@@ -263,6 +271,86 @@ export async function discoverConfiguredModel(
   const found = (await discoverModels(parsed.data, { ...piEnv(), ...credentialEnv })).models.find((entry) => entry.id === id);
   if (!found) throw new Error("The model endpoint did not list this model.");
   return found;
+}
+
+const catalogOverrideKeys = ["contextWindow", "maxTokens", "reasoning", "input"] as const;
+
+async function readCatalogModel(target: RpcInput<typeof catalogModelDetailsRpc>) {
+  const shape = catalogModelDetailsRpc.output.shape;
+  const schema = z.object({
+    contextWindow: shape.contextWindow,
+    maxTokens: shape.maxTokens,
+    reasoning: shape.reasoning,
+    input: z.array(z.string()),
+  });
+  return withPiExtension(providerLoginCommand, providerLoginExtension, async (rpc) =>
+    schema.parse(await requestPiExtension(rpc, providerLoginCommand, { type: "model-details", ...target })),
+  );
+}
+
+function readOverride(connection: Providers[string] | undefined, id: string) {
+  if (connection?.models?.some((model) => model.id === id)) {
+    throw new Error("Edit this model through its custom model settings.");
+  }
+  const overrides = record.optional().parse(connection?.modelOverrides) ?? {};
+  const override = Object.hasOwn(overrides, id) ? record.parse(overrides[id]) : {};
+  return { overrides, override };
+}
+
+export async function catalogModelDetails(
+  target: RpcInput<typeof catalogModelDetailsRpc>,
+): Promise<RpcOutput<typeof catalogModelDetailsRpc>> {
+  const { providers } = await readModelConfig(modelConfigFile());
+  const provider = Object.hasOwn(providers, target.provider) ? providers[target.provider] : undefined;
+  const { override } = readOverride(provider, target.id);
+  const { input, ...model } = await readCatalogModel(target);
+  return {
+    ...model,
+    imageInput: input.includes("image"),
+    overridden: catalogOverrideKeys.some((key) => Object.hasOwn(override, key)),
+  };
+}
+
+export async function editCatalogModel(
+  { provider, id, changes }: RpcInput<typeof editCatalogModelRpc>,
+  paseo: PaseoApi,
+): Promise<RpcOutput<typeof editCatalogModelRpc>> {
+  if (changes && Object.values(changes).every((value) => value === undefined)) return {};
+  const model = changes ? await readCatalogModel({ provider, id }) : undefined;
+  const { refreshError } = await updateModelConfig(modelConfigFile(), paseo, (providers) => {
+    const entry = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
+    const { overrides, override } = readOverride(entry, id);
+    if (changes && model) {
+      const { imageInput, ...fields } = changes;
+      const next = {
+        ...override,
+        ...Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)),
+      };
+      const context = next.contextWindow ?? model.contextWindow;
+      const output = next.maxTokens ?? model.maxTokens;
+      if ((fields.contextWindow !== undefined || fields.maxTokens !== undefined) &&
+          typeof context === "number" && typeof output === "number" && output > context) {
+        throw new Error("Maximum output cannot exceed the context window.");
+      }
+      if (imageInput !== undefined) {
+        const input = Array.isArray(override.input) ? override.input : model.input;
+        const modalities = imageInput ? [...new Set([...input, "image"])] :
+          input.filter((value) => value !== "image");
+        next.input = modalities.length ? modalities : ["text"];
+      }
+      providers[provider] = { ...entry, modelOverrides: { ...overrides, [id]: next } };
+      return;
+    }
+
+    if (!entry || !catalogOverrideKeys.some((key) => Object.hasOwn(override, key))) return false;
+    for (const key of catalogOverrideKeys) delete override[key];
+    if (Object.keys(override).length) overrides[id] = override;
+    else delete overrides[id];
+    if (Object.keys(overrides).length) entry.modelOverrides = overrides;
+    else delete entry.modelOverrides;
+    if (!Object.keys(entry).length) delete providers[provider];
+  });
+  return { refreshError };
 }
 
 export async function customModelDetails(
@@ -437,9 +525,10 @@ export async function setModelProviderKey(
 ): Promise<RpcOutput<typeof setModelProviderKeyRpc>> {
   const directory = agentDir();
   await updateSavedConnection(directory, provider, (providers, stored) => {
-    if (!Object.hasOwn(providers, provider)) throw new Error("The model provider no longer exists.");
+    const entry = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
+    if (!entry && stored?.type !== "api_key") throw new Error("The model provider no longer exists.");
     assertApiKeyConnection(stored);
-    providers[provider].apiKey = apiKey;
+    providers[provider] = { ...entry, apiKey };
     return true;
   });
   return { refreshError: await refreshPiModels(paseo) };

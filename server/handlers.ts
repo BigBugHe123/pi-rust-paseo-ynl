@@ -1,5 +1,5 @@
-import { providerLoginAnswerRpc, providerLoginCancelRpc, providerLoginListRpc, providerLoginStartRpc, providerLoginStatusRpc } from "../shared/provider-login";
-import { answerProviderLogin, cancelProviderLogin, listProviderLogins, providerLoginStatus, startProviderLogin } from "./provider-login";
+import { providerLoginAnswerRpc, providerLoginCancelRpc, providerLoginListRpc, providerLogoutRpc, providerLoginStartRpc, providerLoginStatusRpc } from "../shared/provider-login";
+import { answerProviderLogin, cancelProviderLogin, listProviderLogins, logoutProvider, providerLoginStatus, startProviderLogin } from "./provider-login";
 import { subagentCreateRpc, subagentListRpc } from "../shared/subagents";
 import { createSubagent, listSubagents } from "./subagents";
 import type { PaseoApi } from "./paseo";
@@ -34,6 +34,8 @@ import {
   discoverConfiguredModelRpc,
   importModelsRpc,
   configuredModelsRpc,
+  catalogModelDetailsRpc,
+  editCatalogModelRpc,
   customModelDetailsRpc,
   setModelProviderKeyRpc,
   editCustomModelRpc,
@@ -77,7 +79,7 @@ import {
   usage,
   writeSettings,
 } from "./manage";
-import { addCustomModel, configuredModels, customModelDetails, discoverConfiguredModel, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "./custom-models";
+import { addCustomModel, catalogModelDetails, editCatalogModel, configuredModels, customModelDetails, discoverConfiguredModel, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "./custom-models";
 import { discoverModels } from "./model-discovery";
 import { readDefaultTools, writeDefaultTools } from "./default-tools";
 import { agentDir, piCommandPath, piEnv } from "./pi";
@@ -170,6 +172,7 @@ export function registerHandlers(server: PluginServerContext, withPi: <T>(paseo:
   handle(doctorRpc, doctor);
   handle(authCheckRpc, authCheck);
   handle(providerLoginListRpc, listProviderLogins);
+  handle(providerLogoutRpc, logoutProvider);
   handle(providerLoginStartRpc, startProviderLogin);
   handle(providerLoginStatusRpc, providerLoginStatus);
   handle(providerLoginAnswerRpc, answerProviderLogin);
@@ -182,6 +185,8 @@ export function registerHandlers(server: PluginServerContext, withPi: <T>(paseo:
   handle(importModelsRpc, importModels);
   handle(configuredModelsRpc, configuredModels);
   handle(customModelDetailsRpc, customModelDetails);
+  handle(catalogModelDetailsRpc, catalogModelDetails);
+  handle(editCatalogModelRpc, editCatalogModel);
   handle(setModelProviderKeyRpc, setModelProviderKey);
   handle(editCustomModelRpc, editCustomModel);
   handle(removeModelProviderRpc, removeModelProvider);
