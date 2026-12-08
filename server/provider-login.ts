@@ -1,5 +1,6 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { randomUUID } from "node:crypto";
+import { URL } from "node:url";
 import {
   providerLoginEvent,
   providerLoginListRpc,
@@ -19,6 +20,16 @@ type Login = { status: Status; controller: AbortController; answer?: (value: str
 const sessions = new Map<string, Login>();
 const ttl = 10 * 60_000;
 let activeLogin: Login | undefined;
+
+function updateCallbackFallback(status: Status): void {
+  const { prompt, events } = status;
+  if (!prompt) return;
+  const authorization = events.find((entry) => entry.type === "auth_url");
+  const redirect = authorization ? new URL(authorization.url).searchParams.get("redirect_uri") : null;
+  const callback = redirect ? URL.parse(redirect) : null;
+  prompt.fallback = prompt.secret && !prompt.options.length && prompt.placeholder === redirect &&
+    callback?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(callback.hostname);
+}
 
 export async function listProviderLogins(
   _input: RpcInput<typeof providerLoginListRpc>,
@@ -48,6 +59,7 @@ export function startProviderLogin({ provider }: RpcInput<typeof providerLoginSt
     const parsed = providerLoginEvent.safeParse(value);
     if (parsed.success && !signal.aborted) {
       login.status.events = [...login.status.events.filter((entry) => entry.type !== parsed.data.type), parsed.data];
+      if (parsed.data.type === "auth_url") updateCallbackFallback(login.status);
     }
   };
   const clearPrompt = () => {
@@ -64,7 +76,7 @@ export function startProviderLogin({ provider }: RpcInput<typeof providerLoginSt
         clearPrompt,
         prompt: (title, placeholder, accept) => {
           login.answer = accept;
-          login.status.prompt = { id: randomUUID(), title, placeholder, secret: true, options: [] };
+          login.status.prompt = { id: randomUUID(), title, placeholder, secret: true, options: [], fallback: true };
         },
       }, signal);
     }
@@ -83,7 +95,9 @@ export function startProviderLogin({ provider }: RpcInput<typeof providerLoginSt
           placeholder: typeof value.placeholder === "string" ? value.placeholder : undefined,
           secret: value.secret === true,
           options: Array.isArray(value.options) ? value.options.filter((entry) => typeof entry === "string") : [],
+          fallback: false,
         };
+        updateCallbackFallback(login.status);
       };
       await requestPiExtension(rpc, providerLoginCommand, { type: "login", provider }, (kind, value) => {
         if (kind === "event") event(value);
@@ -125,8 +139,13 @@ export function answerProviderLogin({ id, prompt, value }: RpcInput<typeof provi
   const login = session(id);
   const request = login.status.prompt;
   if (login.status.state !== "running" || request?.id !== prompt || !login.answer) return login.status;
-  if (request.options.length && !request.options.includes(value)) throw new Error("Invalid option.");
-  login.answer(value);
+  try {
+    if (request.options.length && !request.options.includes(value)) throw new Error("Invalid option.");
+    login.answer(value);
+  } catch (error) {
+    request.error = error instanceof Error ? error.message : String(error);
+    return login.status;
+  }
   login.answer = undefined;
   login.status.prompt = null;
   return login.status;

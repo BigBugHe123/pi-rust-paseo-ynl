@@ -177,7 +177,6 @@ function AddModel() {
   const [remoteFilter, setRemoteFilter] = useState("");
   const [remoteLimit, setRemoteLimit] = useState(DISCOVERY_PAGE_SIZE);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [showProviderHeaders, setShowProviderHeaders] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const add = useRpcMutation(addCustomModelRpc, {
     invalidates: [modelsRpc.name, configuredModelsRpc.name, "pi.auth.check"],
@@ -310,14 +309,7 @@ function AddModel() {
           onChangeText={field("apiKey")}
           secret
         />
-        <Button
-          label={t("customModelProviderHeaders")}
-          variant="outline"
-          onPress={() => setShowProviderHeaders(!showProviderHeaders)}
-        />
-        {showProviderHeaders ? (
-          <HeaderFields rows={form.providerHeaders} onChange={field("providerHeaders")} />
-        ) : null}
+        <HeaderFields rows={form.providerHeaders} onChange={field("providerHeaders")} />
         <Button
           label={t("customModelDiscover")}
           variant="outline"

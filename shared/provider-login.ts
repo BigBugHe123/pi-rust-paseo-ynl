@@ -35,6 +35,8 @@ const session = z.object({
     placeholder: z.string().optional(),
     secret: z.boolean(),
     options: z.array(z.string()),
+    fallback: z.boolean(),
+    error: z.string().optional(),
   }).nullable(),
   error: z.string().optional(),
 });

@@ -502,10 +502,6 @@ interface ProviderUsage {
   plan?: string | null;
   windows?: UsageWindow[];
   error?: string | null;
-  /** Why the read failed, such as `login`, `rateLimited`, or `unsupported`. */
-  errorKind?: string;
-  fetchedAt?: number;
-  retryAfterMs?: number;
   credits?: { available: boolean; unlimited: boolean; balance?: string };
 }
 
@@ -522,22 +518,14 @@ function windowLabel(limit: UsageWindow, index: number): string {
   return `${label} · ${limit.families?.length ? `${limit.families.join(", ")} only` : "some models only"}`;
 }
 
-function UsageError({ usage }: { usage: ProviderUsage }) {
-  const tone: Tone = usage.errorKind === "unsupported" ? "muted" : usage.errorKind === "rateLimited" ? "warning" : "danger";
-  const retryAt = usage.retryAfterMs && usage.fetchedAt ? new Date(usage.fetchedAt + usage.retryAfterMs) : null;
-  const error = retryAt ? (usage.error ?? "").replace(/\s*Try again later\.?$/, "") : usage.error;
-  return (
-    <Txt size="xs" tone={tone}>
-      {`${error}${retryAt ? ` Try again after ${retryAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : ""}`}
-    </Txt>
-  );
-}
-
 function Limits() {
   const { t } = usePiTranslation();
   const [enabled, setEnabled] = useState(false);
   const usage = useRpcQuery(usageRpc, {}, { enabled, staleTime: 60_000 });
   const report = usage.data?.report as { providers?: ProviderUsage[] } | null | undefined;
+  const providers = enabled
+    ? (report?.providers ?? []).filter(({ error, windows, credits }) => !error && (windows?.some(({ usedPercent }) => typeof usedPercent === "number") || credits))
+    : [];
   return (
     <Card>
       <CardTitle
@@ -546,18 +534,17 @@ function Limits() {
         right={<Button small variant={enabled ? "ghost" : "outline"} icon={enabled ? "RefreshCw" : undefined} label={enabled ? t("refresh") : t("check")} busy={usage.isFetching} onPress={() => (enabled ? void usage.refetch() : setEnabled(true))} />}
       />
       {!enabled ? (
-        <Txt size="sm" tone="muted">
-          {t("asksEachProviderPiIsSignedIn")}</Txt>
+        <Txt size="sm" tone="muted">{t("checksSupportedSubscriptionLimits")}</Txt>
       ) : usage.isLoading ? (
         <Spinner label={t("askingTheProviders")} />
       ) : usage.data?.error ? (
         <ErrorBox error={usage.data.error} />
-      ) : report?.providers?.length === 0 ? (
-        <Txt size="sm" tone="muted">
-          {t("noSignInReportsLimitsRunLogin")}</Txt>
-      ) : report?.providers ? (
+      ) : !providers.length ? (
+        <Txt size="sm" tone="muted">{t("noSubscriptionLimitsReported")}</Txt>
+      ) : null}
+      {providers.length ? (
         <Stack gap={14}>
-          {report.providers.map((provider) => {
+          {providers.map((provider) => {
             const credits = creditsText(provider.credits);
             return (
               <Stack key={provider.provider} gap={6}>
@@ -574,13 +561,9 @@ function Limits() {
                     </Txt>
                   ) : null}
                 </Row>
-                {provider.error ? <UsageError usage={provider} /> : null}
-                {!provider.error && !provider.windows?.length ? (
-                  <Txt size="xs" tone="muted">
-                    {t("noLimitsReported")}</Txt>
-                ) : null}
                 {(provider.windows ?? []).map((limit, index) => {
-                  const percent = limit.usedPercent ?? 0;
+                  const percent = limit.usedPercent;
+                  if (typeof percent !== "number") return null;
                   return (
                     <Stack key={index} gap={3}>
                       <Row justify="space-between" gap={10} wrap>
@@ -599,9 +582,7 @@ function Limits() {
             );
           })}
         </Stack>
-      ) : (
-        <CodeBlock text={JSON.stringify(usage.data?.report, null, 2)} />
-      )}
+      ) : null}
     </Card>
   );
 }
