@@ -538,6 +538,7 @@
   "piApprovalAsk": "逐次审批",
   "piApprovalAuto": "自动审批",
   "piApprovalBypass": "完全授权",
+  "piExecutableHostHint": "填写此主机上的 Pi 路径。清空后会使用主机的默认命令。",
   "piBinary": "Pi 可执行文件",
   "piChatApprovalAskHint": "每次调用工具前询问。",
   "piChatApprovalAutoHint": "只读工具直接运行，其他工具调用前询问。",

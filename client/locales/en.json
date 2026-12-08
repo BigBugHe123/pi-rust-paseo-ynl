@@ -538,6 +538,7 @@
   "piApprovalAsk": "Ask every time",
   "piApprovalAuto": "Auto",
   "piApprovalBypass": "Bypass approvals",
+  "piExecutableHostHint": "Path to Pi on this host. Clear the field to use the host’s default command.",
   "piBinary": "pi binary",
   "piChatApprovalAskHint": "Ask before each tool call.",
   "piChatApprovalAutoHint": "Run read-only tools and ask before other tools.",

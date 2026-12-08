@@ -26,6 +26,10 @@ const providerSchema = z.object({
   env: z.record(z.string(), z.string()).optional(),
 });
 
+function defaultPiCommand(daemonEnv: Record<string, string>): string {
+  return daemonEnv.PI_COMMAND ?? process.env.PI_COMMAND ?? "pi";
+}
+
 function resolvePi(provider?: unknown, daemonEnv: Record<string, string> = {}): PiProvider {
   const { command, env: configuredEnv } = providerSchema.parse(provider ?? {});
   const env = { ...daemonEnv, ...configuredEnv };
@@ -33,9 +37,8 @@ function resolvePi(provider?: unknown, daemonEnv: Record<string, string> = {}): 
   const directory = configuredDir
     ? path.resolve(expandHome(configuredDir))
     : path.join(homedir(), ".pi", "agent");
-  const defaultCommand = daemonEnv.PI_COMMAND ?? process.env.PI_COMMAND ?? "pi";
   return {
-    command: command ?? [defaultCommand],
+    command: command ?? [defaultPiCommand(daemonEnv)],
     env: { ...env, PI_CODING_AGENT_DIR: directory },
     directory,
   };
@@ -89,6 +92,19 @@ export function which(name: string): string | null {
     }
   }
   return null;
+}
+
+export async function setPiExecutable(command: string, paseo: PaseoApi) {
+  const executable = command ? which(command) : undefined;
+  if (command && !executable) throw new Error("Pi executable not found or not executable.");
+
+  const { config } = await paseo.config.get();
+  const [previous, ...args] = resolvePi(config.providers?.pi, config.envOverrides).command;
+  const next = executable ?? defaultPiCommand(config.envOverrides ?? {});
+  if (next === previous) return { command: next, changed: false };
+
+  await paseo.config.patch({ providers: { pi: { command: [next, ...args] } } });
+  return { command: next, changed: true };
 }
 
 export function piCommandPath(): string | null {

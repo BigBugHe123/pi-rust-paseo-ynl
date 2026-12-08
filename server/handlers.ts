@@ -41,6 +41,8 @@ import {
   editCustomModelRpc,
   removeModelProviderRpc,
   overviewRpc,
+  piExecutableReadRpc,
+  piExecutableWriteRpc,
   runControlRpc,
   runFilesRpc,
   runGetRpc,
@@ -81,8 +83,8 @@ import {
 } from "./manage";
 import { addCustomModel, catalogModelDetails, editCatalogModel, configuredModels, customModelDetails, discoverConfiguredModel, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "./custom-models";
 import { discoverModels } from "./model-discovery";
-import { readDefaultTools, writeDefaultTools } from "./default-tools";
-import { agentDir, piCommandPath, piEnv } from "./pi";
+import { refreshPiModels, readDefaultTools, writeDefaultTools } from "./default-tools";
+import { currentPi, setPiExecutable, agentDir, piCommandPath, piEnv } from "./pi";
 import { piVersion } from "./pi-cli";
 import { readSettingsFile, settingsPath } from "./pi-config";
 import { activeCounts, controlRun, getRun, listRuns, runFiles, runOutput, startRunRpc, steerRun, workflowsExtension } from "./runs";
@@ -169,6 +171,11 @@ export function registerHandlers(server: PluginServerContext, withPi: <T>(paseo:
   };
 
   handle(overviewRpc, overview);
+  handle(piExecutableReadRpc, () => ({ command: currentPi().command[0] }));
+  handle(piExecutableWriteRpc, async ({ command }, paseo) => {
+    const result = await setPiExecutable(command, paseo);
+    return { command: result.command, refreshError: result.changed ? await refreshPiModels(paseo) : undefined };
+  });
   handle(doctorRpc, doctor);
   handle(authCheckRpc, authCheck);
   handle(providerLoginListRpc, listProviderLogins);

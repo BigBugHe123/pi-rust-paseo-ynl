@@ -404,6 +404,7 @@ export function StatTile({
 
 export function Field({
   label,
+  accessibilityLabel,
   hint,
   value,
   onChangeText,
@@ -417,6 +418,7 @@ export function Field({
   onSubmit,
 }: {
   label?: string;
+  accessibilityLabel?: string;
   hint?: string;
   value: string;
   onChangeText: (text: string) => void;
@@ -439,7 +441,7 @@ export function Field({
         </Txt>
       ) : null}
       <TextInput
-        accessibilityLabel={label ?? placeholder}
+        accessibilityLabel={accessibilityLabel ?? label ?? placeholder}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}

@@ -9,7 +9,7 @@ import { authCheck, authCheckArgs, listExtensions, models as listPluginModels, r
 import { addCustomModel, configuredModels, customModelDetails, editCustomModel, importModels, removeModelProvider, setModelProviderKey } from "../server/custom-models";
 import { readDefaultTools, writeDefaultTools } from "../server/default-tools";
 import type { PaseoApi } from "../server/paseo";
-import { withPiProvider } from "../server/pi";
+import { setPiExecutable, withPiProvider } from "../server/pi";
 
 const root = mkdtempSync(path.join(tmpdir(), "pi-rust-manage-"));
 const agentDir = path.join(root, "agent");
@@ -53,6 +53,26 @@ before(() => {
   chmodSync(fakePi, 0o755);
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.PI_COMMAND = fakePi;
+});
+
+test("editing the Pi executable preserves launch arguments and rejects a missing file", async () => {
+  const patches: unknown[] = [];
+  const config = {
+    providers: { pi: { command: ["/old/pi", "--provider-launch"], env: { PI_CODING_AGENT_DIR: agentDir } } },
+    envOverrides: { PI_COMMAND: "default-pi" },
+  };
+  const paseo = {
+    config: { get: async () => ({ config }), patch: async (patch: unknown) => patches.push(patch) },
+  } as unknown as PaseoApi;
+  await withPiProvider(paseo, async () => {
+    await assert.rejects(setPiExecutable(path.join(root, "missing"), paseo), /not executable/);
+    assert.deepEqual(await setPiExecutable(fakePi, paseo), { command: fakePi, changed: true });
+    assert.deepEqual(await setPiExecutable("", paseo), { command: "default-pi", changed: true });
+  });
+  assert.deepEqual(patches, [
+    { providers: { pi: { command: [fakePi, "--provider-launch"] } } },
+    { providers: { pi: { command: ["default-pi", "--provider-launch"] } } },
+  ]);
 });
 
 test("auth checks pass the provider and model read-only, never asking for credentials", () => {

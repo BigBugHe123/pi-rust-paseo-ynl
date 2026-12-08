@@ -9,16 +9,15 @@ import {
   Icon,
   SettingsAction,
   SettingsCard,
-  SettingsInput,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { chatToolDefaultsRpc } from "../shared/chat-policy";
-import { AGENT_TOOL_MODES, defaultToolsReadRpc, defaultToolsWriteRpc, modelsRpc, PI_PERMISSION_MODES, pluginSettings, type PiBasicTool, type PiPermissionMode, type PluginSettingsValues } from "../shared/contracts";
+import { AGENT_TOOL_MODES, defaultToolsReadRpc, defaultToolsWriteRpc, modelsRpc, piExecutableReadRpc, piExecutableWriteRpc, PI_PERMISSION_MODES, pluginSettings, type PiBasicTool, type PiPermissionMode, type PluginSettingsValues } from "../shared/contracts";
 import { THINKING_LEVELS } from "../shared/workflow";
 import { useRpcMutation, useRpcQuery } from "./queries";
 import { Button, ErrorBox, Field, Row, Spinner, Txt, UiModal, UiProvider, useUi } from "./ui";
@@ -39,8 +38,6 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const { t } = usePiTranslation();
   const settings = useSettings(pluginSettings);
   const savedRunner = settings.status === "ready" ? settings.values.runnerPath : "";
-  const [runnerPath, setRunnerPath] = useState(savedRunner);
-  useEffect(() => setRunnerPath(savedRunner), [savedRunner]);
   if (settings.status === "loading") {
     return <Text style={{ color: theme.colors.foregroundMuted }}>{t("loading")}</Text>;
   }
@@ -57,13 +54,22 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     void settings.save({ ...settings.values, ...patch }, settings.revision);
   return (
     <>
-      <SettingsSection title="pi">
-        <SettingsCard>
-          <SettingsInput label={t("workflowRunner")} hint={t("emptyThePiRustExtBinaryOf")} key={savedRunner} initialValue={savedRunner} placeholder="/path/to/pi-rust-ext" onChangeText={setRunnerPath} />
-          <SettingsAction label={t("workflowRunner")} hint={settings.saveError ?? undefined} actionLabel={settings.saving ? t("saving") : t("save")} disabled={runnerPath === savedRunner || settings.saving} onPress={() => save({ runnerPath })} />
-        </SettingsCard>
-      </SettingsSection>
       <UiProvider theme={theme} compact={layout.compact}>
+        <SettingsSection title="pi">
+          <SettingsCard>
+            <PiExecutableSetting />
+            <PathSetting
+              key={savedRunner}
+              label={t("workflowRunner")}
+              hint={t("emptyThePiRustExtBinaryOf")}
+              placeholder="/path/to/pi-rust-ext"
+              value={savedRunner}
+              pending={settings.saving}
+              error={settings.saveError}
+              onSave={(runnerPath) => save({ runnerPath })}
+            />
+          </SettingsCard>
+        </SettingsSection>
         <SessionDefaultsSettings />
       </UiProvider>
       <SettingsSection title={t("workflowRuns")}>
@@ -97,6 +103,55 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
         </SettingsCard>
       </SettingsSection>
     </>
+  );
+}
+
+function PathSetting({
+  label, hint, placeholder, value, pending, error, onSave,
+}: {
+  label: string;
+  hint: string;
+  placeholder: string;
+  value: string;
+  pending: boolean;
+  error?: string | null;
+  onSave: (path: string) => void;
+}) {
+  const { t } = usePiTranslation();
+  const [draft, setDraft] = useState(value);
+  return (
+    <SettingsRow label={label} hint={hint} error={error}>
+      <Row gap={8} wrap>
+        <Field value={draft} onChangeText={setDraft} placeholder={placeholder} accessibilityLabel={label} />
+        <Button label={t("save")} accessibilityLabel={`${t("save")} · ${label}`} variant="outline"
+          busy={pending} disabled={pending || draft === value} onPress={() => onSave(draft)} />
+      </Row>
+    </SettingsRow>
+  );
+}
+
+function PiExecutableSetting() {
+  const { t } = usePiTranslation();
+  const queries = useQueryClient();
+  const current = useRpcQuery(piExecutableReadRpc, {});
+  const save = useRpcMutation(piExecutableWriteRpc, {
+    invalidates: ["pi.overview", "pi.doctor", modelsRpc.name, defaultToolsReadRpc.name, "pi.auth.check"],
+    onSuccess: ({ command }) => queries.setQueryData([piExecutableReadRpc.name, {}], { command }),
+  });
+  if (current.error) return <ErrorBox error={current.error} />;
+  if (!current.data) return <Spinner />;
+  const { command } = current.data;
+  return (
+    <PathSetting
+      key={command}
+      label={t("piBinary")}
+      hint={t("piExecutableHostHint")}
+      placeholder="pi"
+      value={command}
+      pending={save.isPending}
+      error={save.error?.message ?? save.data?.refreshError}
+      onSave={(command) => save.mutate({ command })}
+    />
   );
 }
 

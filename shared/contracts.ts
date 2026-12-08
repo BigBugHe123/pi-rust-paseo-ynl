@@ -49,6 +49,18 @@ const JsonRecord = z.record(z.string(), z.unknown());
 
 // Overview ------------------------------------------------------------------------------------
 
+export const piExecutableReadRpc = defineRpc({
+  name: "pi.executable.read",
+  input: z.object({}),
+  output: z.object({ command: z.string() }),
+});
+
+export const piExecutableWriteRpc = defineRpc({
+  name: "pi.executable.write",
+  input: z.object({ command: z.string().trim().max(4096) }).strict(),
+  output: z.object({ command: z.string(), refreshError: z.string().optional() }),
+});
+
 export const overviewRpc = defineRpc({
   name: "pi.overview",
   input: z.object({ cwd: z.string().optional() }),
